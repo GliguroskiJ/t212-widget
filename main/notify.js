@@ -92,7 +92,7 @@ class Notifier extends EventEmitter {
   }
 
   list({ kind } = {}) {
-    const items = kind ? this.d.items.filter(x => x.type === kind) : this.d.items;
+    const items = kind ? this.d.items.filter(x => (kind === 'mine' ? x.type === 'note' || x.type === 'week' : x.type === kind)) : this.d.items;
     return { items: items.slice(0, 200), unread: this.unread(), alerts: this.d.alerts };
   }
   markRead(ids) {

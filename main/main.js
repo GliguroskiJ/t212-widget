@@ -304,9 +304,9 @@ const TRAY_CS = {
   'Settings…': 'Nastavení…', 'Quit': 'Ukončit', 'Open at login': 'Spouštět po přihlášení',
   'Show panel': 'Zobrazit panel', 'Desktop widget': 'Widget na ploše',
   'Both the API key and the secret are required.': 'Je potřeba API klíč i tajný klíč.',
-  'Trading 212 returned 401 Unauthorized — check the key and secret.': 'Trading 212 vrátil 401 Unauthorized — zkontrolujte klíč a tajný klíč.',
+  'Trading 212 returned 401 Unauthorized — check the key and secret.': 'Trading 212 vrátil 401 Unauthorized — zkontroluj klíč a tajný klíč.',
   'Trading 212 returned 403 Forbidden — the key needs the Account data and Portfolio permissions.': 'Trading 212 vrátil 403 Forbidden — klíč potřebuje oprávnění Account data a Portfolio.',
-  'Rate limited by Trading 212 — wait a few seconds and try again.': 'Trading 212 omezil počet dotazů — počkejte pár sekund a zkuste to znovu.',
+  'Rate limited by Trading 212 — wait a few seconds and try again.': 'Trading 212 omezil počet dotazů — počkej pár sekund a zkus to znovu.',
   // updates
   'Check for updates…': 'Zkontrolovat aktualizace…',
   'Install update {v}…': 'Nainstalovat aktualizaci {v}…',
@@ -737,7 +737,7 @@ const LIB = {
     if (!m || m[1].length > 12e6) throw new Error('Bad picture');
     return saveFile(`portfolio-${localDate(Date.now())}.png`, [{ name: 'PNG', extensions: ['png'] }], Buffer.from(m[1], 'base64'));
   },
-  notifications: a => notifier.list({ kind: ['news', 'alert', 'event', 'note', 'week'].includes(a.kind) ? a.kind : null }),
+  notifications: a => notifier.list({ kind: ['news', 'alert', 'event', 'note', 'week', 'mine'].includes(a.kind) ? a.kind : null }),
   notifRead: a => notifier.markRead(a.ids === 'all' ? 'all' : (Array.isArray(a.ids) ? a.ids.slice(0, 500).map(x => str(x, 200)) : [])),
   notifRemove: a => notifier.remove(str(a.id, 200)),
   notifClear: () => notifier.clear(),

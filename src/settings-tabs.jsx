@@ -1,37 +1,38 @@
 // Settings of the whole app — rendered as the Settings page of the app window.
 // The Widget tab holds what only concerns the desktop widget / menu-bar panel.
-import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
-import { THEMES, themeDef, UP, DOWN, applyTheme, applyMotion, agoStr, ACCENT_PRESETS, DEFAULT_ACCENT, ditheredBg, TEXT_PRESETS, resolveText, SOLID_PRESETS, GRADIENT_PRESETS, DEFAULT_BG, DEFAULT_GRADIENT } from './shared.js';
-import { t, setLang } from './i18n.js';
+import { createContext } from 'preact';
+import { useState, useEffect, useRef, useLayoutEffect, useContext } from 'preact/hooks';
+import { THEMES, themeDef, UP, DOWN, agoStr, ACCENT_PRESETS, DEFAULT_ACCENT, ditheredBg, TEXT_PRESETS, resolveText, SOLID_PRESETS, GRADIENT_PRESETS, DEFAULT_BG, DEFAULT_GRADIENT } from './shared.js';
+import { t } from './i18n.js';
 import { updErr } from './updtext.js';
 import { marketStatus } from '../main/market.js';
+import { rovingKeys } from './ui.jsx';
 import { navItems, moveKey, toggleHidden } from './navorder.js';
 
 const api = window.api;
 let MAC = false;
 export const setMac = v => { MAC = !!v; };
-const F = "'Inter',sans-serif";
+const F = 'var(--font)';
 export const SETTINGS_TABS = () => [['account', t('Account'), 'ph-key'], ['appearance', t('Appearance'), 'ph-palette'], ['data', t('Data'), 'ph-database'], ['system', t('System'), 'ph-desktop'], ['widget', t('Widget'), 'ph-squares-four']];
 
 // ── primitives (Nocturne) ────────────────────────────────────
-export function Seg({ value, options, onChange, size = 11.5 }) {
+// a row's title names the control in it for screen readers
+const RowTitle = createContext('');
+export function Seg({ value, options, onChange, size = 12.5, label }) {
+  const row = useContext(RowTitle);
   return (
-    <div style="display:inline-flex;gap:4px;padding:3px;border-radius:7px;background:rgba(var(--ink-rgb),.045);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.05)">
-      {options.map(([v, label]) => {
-        const on = v === value;
-        return (
-          <button type="button" onClick={() => onChange(v)} style={`border:0;cursor:pointer;padding:6px 12px;border-radius:5px;font:500 ${size}px/1 ${F};white-space:nowrap;transition:background .25s ease,color .25s ease,box-shadow .25s ease;` +
-            (on ? 'background:var(--color-accent-900);color:var(--color-accent-200);box-shadow:inset 0 0 0 1px var(--color-accent-800);'
-              : 'background:transparent;color:var(--color-neutral-500);')} class={on ? '' : 'seg-h'}>{label}</button>
-        );
-      })}
+    <div class="chips" role="radiogroup" aria-label={label || row || undefined} onKeyDown={rovingKeys}>
+      {options.map(([v, l]) => (
+        <button type="button" role="radio" aria-checked={v === value} tabIndex={v === value ? 0 : -1} onClick={() => onChange(v)} class={'chip seg' + (v === value ? ' on' : '')} style={`font-size:${size}px`}>{l}</button>
+      ))}
     </div>
   );
 }
 
 export function Switch({ on, onChange, label }) {
+  const row = useContext(RowTitle);
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} class={'sw' + (on ? ' on' : '')} onClick={() => onChange(!on)}>
+    <button type="button" role="switch" aria-checked={!!on} aria-label={label || row || undefined} class={'sw' + (on ? ' on' : '')} onClick={() => onChange(!on)}>
       <span class="knob"></span>
     </button>
   );
@@ -41,17 +42,17 @@ export function Row({ title, desc, children, top }) {
   return (
     <div class="row" style={top ? 'align-items:flex-start' : ''}>
       <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1">
-        <span style={`font:500 12.5px/1.2 ${F};color:var(--color-neutral-200)`}>{title}</span>
-        {desc && <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500);max-width:54ch`}>{desc}</span>}
+        <span style={`font:570 13.5px/1.25 ${F};color:var(--color-neutral-100)`}>{title}</span>
+        {desc && <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500);max-width:68ch`}>{desc}</span>}
       </div>
-      <div style="flex:none;display:flex;align-items:center;gap:8px">{children}</div>
+      <div style="flex:none;display:flex;align-items:center;gap:8px"><RowTitle.Provider value={typeof title === 'string' ? title : ''}>{children}</RowTitle.Provider></div>
     </div>
   );
 }
 
 export const Section = ({ label, children }) => (
   <div style="display:flex;flex-direction:column;gap:2px">
-    <span style={`font:400 9.5px/1 ${F};letter-spacing:.13em;text-transform:uppercase;color:var(--color-neutral-600);margin:6px 0 6px`}>{label}</span>
+    <h2 class="card-title" style="margin:8px 0 10px">{label}</h2>
     {children}
   </div>
 );
@@ -107,7 +108,7 @@ export function AccountTab({ s, st, set, lib }) {
       <Section label={t('API key pair')}>
         <div class="perm">
           <span style={`font:500 12px/1.3 ${F};color:var(--color-neutral-200)`}>{t('Which API key permissions to tick')}</span>
-          <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Trading 212 → Settings → API (Beta) → Generate API key. The app only reads data — never tick anything that can trade.')}</span>
+          <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Trading 212 → Settings → API (Beta) → Generate API key. The app only reads data — never tick anything that can trade.')}</span>
           <div class="perm-grid">
             <Perm on name="Account data" why={t('total value, cash, P/L')} />
             <Perm on name="Portfolio" why={t('positions and allocation')} />
@@ -120,7 +121,7 @@ export function AccountTab({ s, st, set, lib }) {
             })}
             <Perm name={t('Everything else')} why={t('Orders – Execute, Pies – Write — leave off')} />
           </div>
-          <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>
+          <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>
             {st && st.encrypted ? (MAC ? t('Keys are encrypted in the macOS Keychain.') : t('Keys are encrypted on this PC with Windows DPAPI.')) : t('Keys are stored locally on this PC.')}
             {' '}<a href="#" onClick={e => { e.preventDefault(); api.openExternal('https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key'); }}>{t('How to create a key')}</a></span>
         </div>
@@ -138,7 +139,7 @@ export function AccountTab({ s, st, set, lib }) {
               <label class="lbl" style="display:flex;align-items:center;height:11px;gap:5px">{t('Secret key')}<i class="ph ph-lock-simple" style="font-size:11px;color:var(--color-accent-400)"></i></label>
               <div style="position:relative;display:flex;align-items:center">
                 <input class="input mono" type={show ? 'text' : 'password'} spellcheck={false} value={secret} placeholder={connected ? '••••••••••••' : t('Paste secret')} onInput={e => setSecret(e.currentTarget.value)} style="padding-right:30px;font-size:12px" />
-                <i class={'ph hov-icon ' + (show ? 'ph-eye-slash' : 'ph-eye')} onClick={() => setShow(v => !v)} style="position:absolute;right:9px;font-size:14px;color:var(--color-neutral-500)"></i>
+                <button type="button" class="tb" aria-label={t('Show the secret key')} aria-pressed={show} onClick={() => setShow(v => !v)} style="position:absolute;right:5px"><i class={'ph ' + (show ? 'ph-eye-slash' : 'ph-eye')}></i></button>
               </div>
             </div>
           </div>
@@ -174,7 +175,7 @@ export function WidgetTab({ s, set }) {
             return (
               <button type="button" class={'szc' + (s.size === k ? ' on' : '')} onClick={() => set({ size: k })}>
                 <div style="height:70px;display:flex;align-items:center;justify-content:center">
-                  <div class="szmini" style={`width:${mw}px;height:${mh}px;background:url(${ditheredBg(s.theme, s.accent, s.tint || 0, mw, mh)}) 0 0/100% 100%`}></div>
+                  <div class="szmini" style={`width:${mw}px;height:${mh}px;background:url(${ditheredBg(s.theme, s.accent, s.tint || 0, mw, mh, 0, .45, { radius: 5 })}) 0 0/100% 100%`}></div>
                 </div>
                 <span style={`font:500 12px/1 ${F};color:var(--color-neutral-200)`}>{t(label)}</span>
                 <span style={`font:400 10.5px/1 ${F};color:var(--color-neutral-500)`}>{t(sub)} · {w}×{h}</span>
@@ -185,12 +186,12 @@ export function WidgetTab({ s, set }) {
       </Section>
       <Section label={t('What it shows')}>
         <Row title={t('Chart range')} desc={t('Of the widget only — also sets the period of the change next to the value. The app has its own.')}>
-          <Seg value={s.range} onChange={v => set({ range: v })} options={[['1D', '1D'], ['1W', '1W'], ['1M', '1M'], ['6M', '6M'], ['YTD', 'YTD'], ['1Y', '1Y'], ['ALL', 'ALL']]} size={11} /></Row>
+          <Seg value={s.range} onChange={v => set({ range: v })} options={['1D', '1W', '1M', '6M', 'YTD', '1Y', 'ALL'].map(r => [r, t(r)])} size={12} /></Row>
         <Row title={t('Large widget opens on')} desc={t('The view shown in the 2 × 2 widget.')}>
           <Seg value={s.largeView} onChange={v => set({ largeView: v })} options={[['chart', t('Chart')], ['positions', t('Positions')], ['alloc', t('Allocation')]]} /></Row>
         <Row title={t('Widget opacity')} desc={t('Lets the desktop show through the whole widget, text included.')}>
-          <input type="range" class="rng" min="50" max="100" step="5" value={Math.round((s.opacity || 1) * 100)} onInput={e => set({ opacity: Number(e.currentTarget.value) / 100 })} style={`--p:${(Math.round((s.opacity || 1) * 100) - 50) * 2}%`} />
-          <span class="tnum" style={`width:36px;text-align:right;font:400 12px/1 ${F};color:var(--color-neutral-300)`}>{Math.round((s.opacity || 1) * 100)}%</span></Row>
+          <input type="range" class="rng" aria-label={t('Widget opacity')} min="50" max="100" step="5" value={Math.round((s.opacity || 1) * 100)} onInput={e => set({ opacity: Number(e.currentTarget.value) / 100 })} style={`--p:${(Math.round((s.opacity || 1) * 100) - 50) * 2}%`} />
+          <span class="tnum" style={`width:46px;text-align:right;font:400 12px/1 ${F};color:var(--color-neutral-300)`}>{Math.round((s.opacity || 1) * 100)} %</span></Row>
       </Section>
       {MAC && <Section label={t('Menu bar')}>
         <Row title={t('Show portfolio in')} desc={t('Menu bar = click the icon at the top of the screen. Desktop = floating widget like on Windows.')}>
@@ -225,12 +226,12 @@ function ColourPicker({ s, set }) {
     <div class="row" style="flex-direction:column;align-items:stretch;gap:12px">
       <div style="display:flex;align-items:center;gap:20px">
         <div style="display:flex;flex-direction:column;gap:4px;flex:1">
-          <span style={`font:500 12.5px/1.2 ${F};color:var(--color-neutral-200)`}>{t('Accent colour')}</span>
-          <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Tile, chips, tabs, highlights and glows. Gains and losses stay green / red.')}</span>
+          <span style={`font:570 13.5px/1.25 ${F};color:var(--color-neutral-100)`}>{t('Accent colour')}</span>
+          <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Tile, chips, tabs, highlights and glows. Gains and losses stay green / red.')}</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
           <span class="acc-prev" style={`background:${acc}`}></span>
-          <input class="input mono" value={hex} spellcheck={false} maxLength={7} onInput={e => setHex(e.currentTarget.value)}
+          <input class="input mono" aria-label={t('Accent colour')} value={hex} spellcheck={false} maxLength={7} onInput={e => setHex(e.currentTarget.value)}
             onBlur={e => commitHex(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             style="width:92px;min-height:30px;padding:4px 8px;font-size:12px;text-transform:lowercase" />
         </div>
@@ -257,8 +258,8 @@ function TextColour({ s, set }) {
   return (
     <div class="row" style="flex-direction:column;align-items:stretch;gap:12px">
       <div style="display:flex;flex-direction:column;gap:4px">
-        <span style={`font:500 12.5px/1.2 ${F};color:var(--color-neutral-200)`}>{t('Text colour')}</span>
-        <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Auto picks dark text on light backgrounds. Applies to the app, the widget and its menu.')}</span>
+        <span style={`font:570 13.5px/1.25 ${F};color:var(--color-neutral-100)`}>{t('Text colour')}</span>
+        <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Auto picks dark text on light backgrounds. Applies to the app, the widget and its menu.')}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         {TEXT_PRESETS.map(([c, name]) => {
@@ -299,8 +300,8 @@ function SolidPicker({ s, set }) {
   return (
     <div class="row" style="flex-direction:column;align-items:stretch;gap:12px">
       <div style="display:flex;flex-direction:column;gap:4px">
-        <span style={`font:500 12.5px/1.2 ${F};color:var(--color-neutral-200)`}>{t('Background colour')}</span>
-        <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('One plain colour. Text switches to dark automatically on light colours.')}</span>
+        <span style={`font:570 13.5px/1.25 ${F};color:var(--color-neutral-100)`}>{t('Background colour')}</span>
+        <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('One plain colour. Text switches to dark automatically on light colours.')}</span>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         {SOLID_PRESETS.map(c => <ColorDot value={c} on={c === cur} onPick={v => set({ bgColor: v })} />)}
@@ -317,8 +318,8 @@ function GradientPicker({ s, set }) {
   return (
     <div class="row" style="flex-direction:column;align-items:stretch;gap:14px">
       <div style="display:flex;flex-direction:column;gap:4px">
-        <span style={`font:500 12.5px/1.2 ${F};color:var(--color-neutral-200)`}>{t('Gradient colours')}</span>
-        <span style={`font:400 11.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Two or three colours blended across the background, from the top left corner.')}</span>
+        <span style={`font:570 13.5px/1.25 ${F};color:var(--color-neutral-100)`}>{t('Gradient colours')}</span>
+        <span style={`font:450 12.5px/1.5 ${F};color:var(--color-neutral-500)`}>{t('Two or three colours blended across the background, from the top left corner.')}</span>
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         {cols.map((c, i) => (
@@ -346,14 +347,14 @@ export function AppearanceTab({ s, set, nav }) {
   return (
     <>
       <Section label={t('Background')}>
-        <div class="thgrid five">
+        <div class="thgrid four">
           {Object.keys(THEMES).map(k => {
             const on = s.theme === k;
             const def = themeDef(k);
             return (
               <button type="button" class={'thc' + (on ? ' on' : '')} onClick={() => set({ theme: k })} title={t(THEMES[k].label)}>
-                <span class="ths" style={`background:url(${ditheredBg(k, s.accent, tintable ? s.tint || 0 : 0, 120, 72)}) 0 0/100% 100%;box-shadow:${(def.edge || '').split(',')[0]}`}>
-                  <span style={`color:${resolveText(s.textColor, k)};font:300 14px/1 ${F};letter-spacing:-.02em`}>1,284</span>
+                <span class="ths" style={`background:url(${ditheredBg(k, s.accent, tintable ? s.tint || 0 : 0, 120, 72, 0, .45, { radius: 12, mood: { color: UP, level: .75 } })}) 0 0/100% 100%;box-shadow:${(def.edge || '').split(',')[0]}`}>
+                  <span style={`color:${resolveText(s.textColor, k)};font:560 14px/1 ${F};letter-spacing:-.02em`}>1,284</span>
                 </span>
                 <span class="txl">{t(THEMES[k].label)}</span>
               </button>
@@ -366,8 +367,8 @@ export function AppearanceTab({ s, set, nav }) {
       <Section label={t('Colour')}>
         <ColourPicker s={s} set={set} />
         {tintable && <Row title={t('Tint the background')} desc={t('How much the background takes on the accent colour. 0 % = its own colour, 100 % = fully in the accent.')}>
-          <input type="range" class="rng" min="0" max="100" step="5" value={Math.round((s.tint || 0) * 100)} onInput={e => set({ tint: Number(e.currentTarget.value) / 100 })} style={`--p:${Math.round((s.tint || 0) * 100)}%`} />
-          <span class="tnum" style={`width:36px;text-align:right;font:400 12px/1 ${F};color:var(--color-neutral-300)`}>{Math.round((s.tint || 0) * 100)}%</span></Row>}
+          <input type="range" class="rng" aria-label={t('Tint the background')} min="0" max="100" step="5" value={Math.round((s.tint || 0) * 100)} onInput={e => set({ tint: Number(e.currentTarget.value) / 100 })} style={`--p:${Math.round((s.tint || 0) * 100)}%`} />
+          <span class="tnum" style={`width:46px;text-align:right;font:400 12px/1 ${F};color:var(--color-neutral-300)`}>{Math.round((s.tint || 0) * 100)} %</span></Row>}
       </Section>
       <Section label={t('Text colour')}>
         <TextColour s={s} set={set} />
@@ -601,7 +602,7 @@ function Updates({ s, set, info }) {
 }
 
 function OsNotify({ s, set }) {
-  const n = { enabled: true, alert: true, news: true, event: true, ...(s.osNotify || {}) };
+  const n = { enabled: true, alert: true, news: true, event: true, note: true, week: true, ...(s.osNotify || {}) };
   const put = patch => set({ osNotify: { ...n, ...patch } });
   const [sent, setSent] = useState(false);
   return (
@@ -612,6 +613,8 @@ function OsNotify({ s, set }) {
         <Row title={t('Price alerts')} desc={t('When an instrument hits a price alert you set on its page (daily move, price level, % from your purchase).')}><Switch on={n.alert} onChange={v => put({ alert: v })} /></Row>
         <Row title={t('News')} desc={t('New stories tagged with the company. Several at once arrive as one summary.')}><Switch on={n.news} onChange={v => put({ news: v })} /></Row>
         <Row title={t('Calendar')} desc={t('Results, ex-dividend and dividend payout dates — the day before and on the day.')}><Switch on={n.event} onChange={v => put({ event: v })} /></Row>
+        <Row title={t('Your reminders')} desc={t('Notes on an instrument with a date to come back to them.')}><Switch on={n.note} onChange={v => put({ note: v })} /></Row>
+        <Row title={t('Weekly summary')} desc={t('How the week went, once the markets close on Friday.')}><Switch on={n.week} onChange={v => put({ week: v })} /></Row>
         <Row title={t('Test notification')} desc={MAC ? t('If nothing appears, allow notifications for T212 Widget in System Settings → Notifications.') : t('If nothing appears, check Settings → System → Notifications and Focus / Do not disturb.')}>
           <button type="button" class="btn btn-secondary" style="font-size:12.5px" onClick={async () => { await api.lib('testNote'); setSent(true); setTimeout(() => setSent(false), 2500); }}>
             <i class={'ph ' + (sent ? 'ph-check' : 'ph-bell-ringing')}></i>{sent ? t('Sent') : t('Send test')}</button></Row>
@@ -625,6 +628,9 @@ export function SystemTab({ s, set, info }) {
     <>
       <Section label={t('Language')}>
         <Row title={t('Language')} desc={t('App, widget and menus.')}><Seg value={s.language || 'cs'} onChange={v => set({ language: v })} options={[['cs', 'Čeština'], ['en', 'English']]} /></Row>
+      </Section>
+      <Section label={t('Privacy')}>
+        <Row title={t('Hide amounts')} desc={t('Money turns into dots everywhere, percentages stay. For screen sharing or a train. Shortcut {k} in the app window.', { k: MAC ? '⌘⇧H' : 'Ctrl+Shift+H' })}><Switch on={s.privacy} onChange={v => set({ privacy: v })} /></Row>
       </Section>
       <Section label={MAC ? 'macOS' : t('Windows')}>
         <Row title={MAC ? t('Open at login') : t('Start with Windows')} desc={t('Launch in the background when you sign in — the widget appears, the app opens from the tray.')}><Switch on={s.startWithWindows} onChange={v => set({ startWithWindows: v })} /></Row>

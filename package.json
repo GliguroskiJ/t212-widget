@@ -14,16 +14,15 @@
   "keywords": [],
   "author": "Jovan",
   "license": "UNLICENSED",
-  "dependencies": {},
   "devDependencies": {
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@phosphor-icons/web": "^2.1.2",
     "electron": "^44.4.4",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
     "png2icons": "^2.0.1",
-    "resedit": "^3.1.0",
-    "@fontsource/inter": "^5.3.0",
-    "@phosphor-icons/web": "^2.1.2",
-    "preact": "^10.29.8"
+    "preact": "^10.29.8",
+    "resedit": "^3.1.0"
   },
   "productName": "T212 Widget",
   "build": {

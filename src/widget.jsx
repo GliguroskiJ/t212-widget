@@ -1,13 +1,13 @@
 import { render } from 'preact';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'preact/hooks';
 import {
-  UP, DOWN, applyTheme, ditheredBg, applyMotion, agoStr, hhmm, linePath
+  DOWN, applyTheme, ditheredBg, applyMotion, moodOf, onSystemTheme, agoStr, hhmm, linePath
 } from './shared.js';
 import {
-  F, useNow, Tile, Dot, ClosedChip, Eyebrow, FillChart, Chart, RangeBar, RangeChips, Btn, useModel,
-  Pill, Stat, GrowBar, axisLabels, tabStyle, Mini, Alloc, errorCopy, Connect
+  F, useNow, Dot, ClosedChip, BigValue, FillChart, Chart, RangeChips, Btn, useModel,
+  Stat, GrowBar, axisLabels, Mini, Alloc, errorCopy, Connect, rovingKeys
 } from './ui.jsx';
-import { t, setLang, locale } from './i18n.js';
+import { t, setLang } from './i18n.js';
 import { marketStatus } from '../main/market.js';
 
 const api = window.api;
@@ -48,6 +48,7 @@ function CornerMenu({ settings }) {
           <button class="mi" onClick={act(() => api.setSettings({ alwaysOnTop: !settings.alwaysOnTop }))}>
             <i class="ph ph-push-pin"></i>{settings.alwaysOnTop ? t('Don\u2019t keep on top') : t('Keep on top')}</button>
           </>}
+          <button class="mi" onClick={act(() => api.setSettings({ privacy: !settings.privacy }))}><i class={'ph ' + (settings.privacy ? 'ph-eye' : 'ph-eye-slash')}></i>{settings.privacy ? t('Show amounts') : t('Hide amounts')}</button>
           <button class="mi" onClick={act(() => api.openApp())}><i class="ph ph-app-window"></i>{t('Open app')}</button>
           <button class="mi" onClick={act(() => api.openSettings())}><i class="ph ph-gear-six"></i>{t('Settings…')}</button>
           <div class="msep"></div>
@@ -60,27 +61,25 @@ function CornerMenu({ settings }) {
 }
 
 
+// value, change and "today" — the same block in every size
+function Head({ m, st, closed, now, size, dec, label = true }) {
+  return (
+    <div style="display:flex;flex-direction:column;gap:11px;min-width:0">
+      {label && <span class="wlabel">{closed ? t('At close') : t('Portfolio')}<span style="flex:1"></span>
+        {closed ? <ClosedChip /> : <Dot color={m.trend} />}</span>}
+      <BigValue m={m} size={size} dec={dec} dim={closed} />
+      <span class="wchg" style={`color:${closed ? 'var(--color-neutral-300)' : m.flashC}`}>{m.chgPctStr} %<span>{m.chgAbsStr}</span><small>{m.chgLabel}</small></span>
+    </div>
+  );
+}
+const foot = (closed, st, now) => (closed ? `${t('Opens in {x}', { x: st.market.opensIn || '—' })} · ${st.market.names}` : t('Updated {x}', { x: agoStr(st.lastSync, now) }));
+
 function Small({ m, st, now, closed }) {
   return (
-    <div style="width:300px;height:304px;padding:20px;display:flex;flex-direction:column;box-sizing:border-box">
-      <div style="display:flex;align-items:center;gap:7px;margin-bottom:20px">
-        <Tile px={20} muted={closed} />
-        <span style={`font:500 11px/1 ${F};color:var(--color-neutral-${closed ? 500 : 400})`}>Portfolio</span>
-        <span style="flex:1"></span>
-        {closed ? <ClosedChip /> : <Dot color={m.trend} />}
-      </div>
-      <Eyebrow mb={8}>{closed ? t('At close') : t('Total value')}</Eyebrow>
-      <div style={`display:flex;align-items:baseline;gap:3px;font-variant-numeric:tabular-nums;${closed ? 'opacity:.72' : ''}`}>
-        <span style={`font:300 28px/1 ${F};letter-spacing:-.03em;${closed ? 'color:var(--color-neutral-200)' : ''}`}>{m.sp.int}</span>
-        <span style={`font:400 11px/1 ${F};color:var(--color-neutral-${closed ? 600 : 500})`}>{m.cur}</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
-        <Pill m={m} closed={closed} />
-        {!closed && <span style={`font:400 10.5px/1 ${F};color:var(--color-neutral-500);white-space:nowrap`}>{m.chgLabel}</span>}
-      </div>
-      <FillChart values={m.values} tipFor={m.tipFor} pad={5} color={m.trend} gid="gS" closed={closed} animKey={st.range} marker glowPx={5} mr={2.3} wrapStyle="margin-top:16px" />
-      <span style={`font:400 10px/1 ${F};color:var(--color-neutral-600);margin-top:12px`}>
-        {closed ? `${t('Opens in {x}', { x: st.market.opensIn || '—' })} · ${st.market.names}` : t('Updated {x}', { x: agoStr(st.lastSync, now) })}</span>
+    <div class="wsize" style="width:300px;height:304px;padding:22px 0 0">
+      <div style="padding:0 22px"><Head m={m} st={st} closed={closed} size={36} /></div>
+      <FillChart values={m.values} tipFor={m.tipFor} pad={8} sw={2} color={m.trend} gid="gS" closed={closed} animKey={st.range} marker mr={3} pr={5} tail={20} wrapStyle="margin-top:10px" />
+      <span class="wfoot" style="padding:10px 22px 17px">{foot(closed, st, now)}</span>
     </div>
   );
 }
@@ -88,104 +87,51 @@ function Small({ m, st, now, closed }) {
 function Medium({ m, st, now, closed, settings }) {
   const setRange = r => api.setSettings({ range: r });
   return (
-    <div style="width:620px;height:304px;padding:22px 24px;display:grid;grid-template-columns:250px 1fr;gap:26px;box-sizing:border-box;position:relative">
-      <div style="position:relative;display:flex;flex-direction:column;min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:22px">
-          <Tile px={22} muted={closed} />
-          <span style={`font:500 12px/1 ${F};color:var(--color-neutral-${closed ? 500 : 300})`}>Invest · Portfolio</span>
-        </div>
-        <Eyebrow size={10} mb={9}>{closed ? t('At close') : t('Total value')}</Eyebrow>
-        <div style={`display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap;${closed ? 'opacity:.72' : ''}`}>
-          <span style={`font:300 34px/1 ${F};letter-spacing:-.03em;${closed ? 'color:var(--color-neutral-200)' : ''}`}>{m.sp.int}</span>
-          <span style={`font:300 18px/1 ${F};color:var(--color-neutral-500)`}>{m.fmt.dec}{m.sp.dec}</span>
-          <span style={`font:400 12px/1 ${F};color:var(--color-neutral-500);margin-left:4px`}>{m.cur}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
-          <Pill m={m} closed={closed} size={12} icon={11} pad="4px 8px 4px 6px" />
-          {!closed && <span style={`font:400 12px/1 ${F};color:var(--color-neutral-400);font-variant-numeric:tabular-nums;white-space:nowrap`}>{m.chgAbsStr} {m.chgLabel}</span>}
-        </div>
+    <div class="wsize" style="width:620px;height:304px;padding:22px 0 0">
+      <div style="display:flex;align-items:flex-start;gap:20px;padding:0 24px">
+        <Head m={m} st={st} closed={closed} size={42} dec label={false} />
         <span style="flex:1"></span>
-        <RangeBar m={m} range={settings.range} closed={closed} series={m.d.series} />
-        <span style="flex:1"></span>
-        <div style="display:flex;gap:16px;padding-top:14px;border-top:1px solid rgba(var(--ink-rgb),.08)">
-          <Stat label={t('Free cash')} value={`${m.cashStr} ${m.cur}`} />
-          <Stat label={t('All-time')} value={m.allTimeStr} color={m.allTimeColor} />
-          <Stat label={t('Dividends')} value={m.divStr} title={m.divTitle} />
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;padding-right:14px">
+          <RangeChips range={settings.range} onPick={setRange} list={['1D', '1W', '1M', '6M', 'YTD', '1Y']} size={11.5} padX={8} />
+          <span class="wfoot" style="display:flex;align-items:center;gap:6px">{closed ? <><i class="ph ph-moon"></i>{t('Opens in {x}', { x: st.market.opensIn || '—' })}</> : <><Dot color={m.trend} />{agoStr(st.lastSync, now)}</>}</span>
         </div>
       </div>
-      <div style="position:relative;display:flex;flex-direction:column;min-width:0">
-        <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
-          <span style={`display:flex;align-items:center;gap:5px;font:400 10px/1 ${F};color:var(--color-neutral-500);margin-right:auto`}>
-            {closed ? <ClosedChip /> : <><Dot color={m.trend} />{t('live')} · {agoStr(st.lastSync, now)}</>}</span>
-          <RangeChips range={settings.range} onPick={setRange} list={['1D', '1W', '1M', '6M', 'YTD', '1Y']} />
-        </div>
-        <FillChart values={m.values} tipFor={m.tipFor} pad={8} sw={1.7} color={m.trend} gid="gM" gop={.28} glowPx={7} marker
-          draw={1.2} fade={1.3} fadeDelay={.35} closed={closed} animKey={settings.range} wrapStyle="margin-top:10px"
-          grid={(w, h) => <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="rgba(var(--ink-rgb),.07)" stroke-width="1" stroke-dasharray="2 4"></line>} />
-        <div style="display:flex;gap:8px;margin-top:8px">
-          {m.positions.slice(0, 3).map(p => (
-            <div class="hov-chip" title={p.name} style="flex:1;min-width:0;padding:8px 9px;border-radius:6px;background:rgba(var(--ink-rgb),.035);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.05);display:flex;flex-direction:column;gap:5px">
-              <span style={`font:500 11px/1 ${F};color:var(--color-neutral-200);overflow:hidden;text-overflow:ellipsis;white-space:nowrap`}>{p.sym}</span>
-              <span style={`font:400 10.5px/1 ${F};color:${p.color};font-variant-numeric:tabular-nums`}>{p.pctStr}%</span>
-            </div>
-          ))}
-          {!m.positions.length && <span style={`font:400 11px/1.4 ${F};color:var(--color-neutral-600);padding:8px 0`}>{t('No open positions')}</span>}
-        </div>
+      <FillChart values={m.values} tipFor={m.tipFor} pad={10} sw={2} color={m.trend} gid="gM" marker mr={3.2} pr={5.5} tail={24}
+        draw={1.2} fade={1.3} fadeDelay={.35} closed={closed} animKey={settings.range} wrapStyle="margin-top:6px" />
+      <div class="wstrip">
+        {m.positions.slice(0, 3).map(p => (
+          <span title={p.name}><b>{p.sym}</b><em style={`color:${p.color}`}>{p.pctStr} %</em></span>
+        ))}
+        {!m.positions.length && <span>{t('No open positions')}</span>}
+        <span style="flex:1"></span>
+        <span class="cash">{t('Free cash')}<b>{m.cashStr} {m.cur}</b></span>
       </div>
     </div>
   );
 }
 
 
+// one holding: name, weight bar, value and return
+const RailRow = ({ p }) => (
+  <div class="wrow" title={p.name}>
+    <span class="t1">{p.sym}</span><span class="wv">{p.valStr}</span><span class="wp" style={`color:${p.color}`}>{p.pctStr} %</span>
+    <span class="wbarr"><GrowBar color={p.color} w={p.barW} dur={1.1} /></span>
+  </div>
+);
 function Rail({ m, st, now, closed, settings }) {
   return (
-    <div style="width:320px;height:704px;padding:22px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-      <div style="display:flex;align-items:center;gap:8px">
-        <Tile px={22} muted={closed} />
-        <span style={`font:500 12px/1 ${F};color:var(--color-neutral-${closed ? 500 : 300})`}>Invest</span>
-        <span style="flex:1"></span>
-        {closed ? <ClosedChip /> :
-          <span style={`display:flex;align-items:center;gap:5px;font:400 10px/1 ${F};color:var(--color-neutral-500)`}><Dot color={m.trend} />{t('live')}</span>}
+    <div class="wsize" style="width:320px;height:704px;padding:24px 0 20px">
+      <div style="padding:0 22px"><Head m={m} st={st} closed={closed} size={38} /></div>
+      <Chart values={m.values} tipFor={m.tipFor} w={320} h={132} pad={10} sw={2} color={m.trend} gid="gR" marker mr={3} pr={5} tail={22} draw={1.2} closed={closed} animKey={settings.range} />
+      <div class="scroll" style="flex:1;min-height:0;padding:12px 14px 0;display:flex;flex-direction:column;gap:2px">
+        {m.positions.map(p => <RailRow p={p} />)}
+        {!m.positions.length && <span class="wfoot" style="padding:8px">{t('No open positions')}</span>}
       </div>
-      <div style="display:flex;flex-direction:column;gap:9px">
-        <Eyebrow>{closed ? t('At close') : t('Total value')}</Eyebrow>
-        <div style={`display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;${closed ? 'opacity:.72' : ''}`}>
-          <span style={`font:300 31px/1 ${F};letter-spacing:-.03em;${closed ? 'color:var(--color-neutral-200)' : ''}`}>{m.sp.int}</span>
-          <span style={`font:400 12px/1 ${F};color:var(--color-neutral-500)`}>{m.cur}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:9px">
-          <Pill m={m} closed={closed} />
-          {!closed && <span style={`font:400 11.5px/1 ${F};color:var(--color-neutral-400);font-variant-numeric:tabular-nums;white-space:nowrap`}>{m.chgAbsStr} {m.chgLabel}</span>}
-        </div>
-      </div>
-      <Chart values={m.values} tipFor={m.tipFor} w={276} h={84} pad={6} sw={1.6} color={m.trend} gid="gR" gop={.26} glowPx={6} marker mr={2.4} draw={1.2} closed={closed} animKey={settings.range} />
-      <div style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1">
-        <Eyebrow>{t('Holdings')}</Eyebrow>
-        <div class="scroll" style="display:flex;flex-direction:column;gap:10px;min-height:0;margin-right:-6px;padding-right:6px">
-          {m.positions.map(p => (
-            <div class="hov-rail" style="display:flex;flex-direction:column;gap:6px;padding:9px 10px;border-radius:6px;background:rgba(var(--ink-rgb),.035);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.05);flex:none">
-              <div style="display:flex;align-items:baseline;gap:8px;min-width:0">
-                <span style={`font:500 11.5px/1 ${F};color:var(--color-neutral-200);flex:none`}>{p.sym}</span>
-                <span style={`font:400 10px/1 ${F};color:var(--color-neutral-600);overflow:hidden;text-overflow:ellipsis;white-space:nowrap`}>{p.name}</span>
-                <span style="flex:1"></span>
-                <span style={`font:500 11px/1 ${F};color:${p.color};font-variant-numeric:tabular-nums;flex:none`}>{p.pctStr}%</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px">
-                <div style="flex:1;height:3px;border-radius:2px;background:rgba(var(--ink-rgb),.06);overflow:hidden">
-                  <GrowBar color={p.ramp} w={p.barW} dur={1.1} />
-                </div>
-                <span style={`font:400 10px/1 ${F};color:var(--color-neutral-500);font-variant-numeric:tabular-nums`}>{p.valStr}</span>
-              </div>
-            </div>
-          ))}
-          {!m.positions.length && <span style={`font:400 11px/1.4 ${F};color:var(--color-neutral-600)`}>{t('No open positions')}</span>}
-        </div>
-      </div>
-      <div style="display:flex;justify-content:space-between;padding-top:14px;border-top:1px solid rgba(var(--ink-rgb),.08)">
+      <div style="display:flex;justify-content:space-between;padding:16px 22px 0">
         <Stat label={t('Cash')} value={`${m.cashStr} ${m.cur}`} />
         <div style="text-align:right"><Stat label={t('Dividends YTD')} value={m.divFull} title={m.divTitle} /></div>
       </div>
-      {closed && <span style={`font:400 10px/1 ${F};color:var(--color-neutral-600);margin-top:-8px`}>{t('Opens in {x}', { x: st.market.opensIn || '—' })} · {st.market.names}</span>}
+      <span class="wfoot" style="padding:12px 22px 0">{foot(closed, st, now)}</span>
     </div>
   );
 }
@@ -195,92 +141,67 @@ function Large({ m, st, now, closed, settings }) {
   const view = settings.largeView || 'chart';
   const setView = v => api.setSettings({ largeView: v });
   const [openRow, setOpenRow] = useState(null);
+  const views = [['chart', t('Chart')], ['positions', t('Positions')], ['alloc', t('Allocation')]];
   return (
-    <div style="width:620px;height:620px;padding:24px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box;position:relative">
-      <div style="position:relative;display:flex;align-items:center;gap:9px;padding-right:14px">
-        <Tile px={24} muted={closed} />
-        <span style={`font:500 13px/1 ${F};color:var(--color-neutral-${closed ? 500 : 200})`}>Trading 212 · Invest</span>
+    <div class="wsize" style="width:620px;height:620px;padding:26px 0 22px">
+      <div style="display:flex;align-items:flex-start;gap:20px;padding:0 26px">
+        <Head m={m} st={st} closed={closed} size={50} dec label={false} />
         <span style="flex:1"></span>
-        {closed ? <ClosedChip /> :
-          <span style={`display:flex;align-items:center;gap:5px;font:400 10.5px/1 ${F};color:var(--color-neutral-500)`}><Dot color={m.trend} />{t('live')} · {agoStr(st.lastSync, now)}</span>}
-        <i class="ph ph-arrow-clockwise hov-icon ia" title={t('Refresh now')} onClick={() => api.refresh()} style="font-size:14px;color:var(--color-neutral-600)"></i>
+        <span class="wfoot" style="display:flex;align-items:center;gap:6px;padding:6px 18px 0 0">{closed ? <ClosedChip /> : <><Dot color={m.trend} />{agoStr(st.lastSync, now)}</>}</span>
       </div>
-      <div style="position:relative;display:flex;align-items:flex-end;gap:20px">
-        <div style="display:flex;flex-direction:column;gap:9px">
-          <Eyebrow>{closed ? t('At close') : t('Total value')}</Eyebrow>
-          <div style={`display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap;${closed ? 'opacity:.72' : ''}`}>
-            <span style={`font:300 42px/1 ${F};letter-spacing:-.035em;${closed ? 'color:var(--color-neutral-200)' : ''}`}>{m.sp.int}</span>
-            <span style={`font:300 20px/1 ${F};color:var(--color-neutral-500)`}>{m.fmt.dec}{m.sp.dec}</span>
-            <span style={`font:400 13px/1 ${F};color:var(--color-neutral-500);margin-left:4px`}>{m.cur}</span>
-          </div>
+      <div style="display:flex;align-items:center;padding:20px 26px 0">
+        <div class="chips ia" role="tablist" onKeyDown={rovingKeys}>
+          {views.map(([k, l]) => <button type="button" role="tab" aria-selected={view === k} tabIndex={view === k ? 0 : -1} class={'chip seg' + (view === k ? ' on' : '')} style="font-size:12.5px" onClick={() => setView(k)}>{l}</button>)}
         </div>
         <span style="flex:1"></span>
-        <div style="display:flex;flex-direction:column;gap:7px;align-items:flex-end">
-          {closed ? <Pill m={m} closed /> : <Pill m={m} size={12.5} icon={11} pad="4px 8px 4px 6px" extra={' · ' + m.chgAbsStr} />}
-          <span style={`font:400 11px/1 ${F};color:var(--color-neutral-500);font-variant-numeric:tabular-nums`}>
-            {m.per.range === 'ALL' ? m.chgLabel : <>{m.chgLabel} · {t('All-time {v} · {p}%', { v: m.allTimeStr + ' ' + m.cur, p: m.allTimePctStr })}</>}</span>
-        </div>
-      </div>
-      <div style="position:relative;display:flex;gap:4px;padding:3px;border-radius:7px;background:rgba(var(--ink-rgb),.045);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.05);align-self:flex-start">
-        <button type="button" class="ia" onClick={() => setView('chart')} style={tabStyle(view === 'chart')}>{t('Chart')}</button>
-        <button type="button" class="ia" onClick={() => setView('positions')} style={tabStyle(view === 'positions')}>{t('Positions')}</button>
-        <button type="button" class="ia" onClick={() => setView('alloc')} style={tabStyle(view === 'alloc')}>{t('Allocation')}</button>
+        {view === 'chart' && <RangeChips range={settings.range} onPick={r => api.setSettings({ range: r })} list={['1D', '1W', '1M', '6M', 'YTD', '1Y', 'ALL']} size={11.5} padX={8} />}
       </div>
 
       {view === 'chart' && (
-        <div key="chart" style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0;animation:nfade .4s ease both">
-          <div style="display:flex;gap:6px;justify-content:flex-end">
-            <RangeChips range={settings.range} onPick={r => api.setSettings({ range: r })} list={['1D', '1W', '1M', '6M', 'YTD', '1Y', 'ALL']} size={10.5} padX={8} />
-          </div>
-          <FillChart values={m.values} tipFor={m.tipFor} pad={12} sw={1.9} color={m.trend} gid="gL" gop={.3} glowPx={8} marker mr={2.8} pr={5}
-            draw={1.35} fade={1.3} fadeDelay={.35} closed={closed} animKey={settings.range} wrapStyle="margin-top:10px"
-            grid={(w, h) => [0.25, 0.5, 0.75].map(f => <line x1="0" y1={h * f} x2={w} y2={h * f} stroke={f === 0.5 ? 'rgba(var(--ink-rgb),.07)' : 'rgba(var(--ink-rgb),.055)'} stroke-dasharray="2 5"></line>)} />
-          <div style="display:flex;justify-content:space-between;margin-top:8px">
-            {axisLabels(m.d.series, settings.range).map(l => <span style={`font:400 10px/1 ${F};color:var(--color-neutral-600)`}>{l}</span>)}
-          </div>
+        <div key="chart" style="display:flex;flex-direction:column;flex:1;min-height:0;animation:nfade .3s ease both">
+          <FillChart values={m.values} tipFor={m.tipFor} pad={16} sw={2.2} color={m.trend} gid="gL" marker mr={3.6} pr={6} tail={26}
+            draw={1.3} fade={1.3} fadeDelay={.35} closed={closed} animKey={settings.range} wrapStyle="margin-top:12px" />
+          <div class="wfoot" style="display:flex;justify-content:space-between;padding:8px 26px 0">{axisLabels(m.d.series, settings.range).map(l => <span>{l}</span>)}</div>
         </div>
       )}
 
       {view === 'positions' && (
-        <div key="pos" class="scroll" style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0;gap:1px;animation:nfade .4s ease both;margin-right:-6px;padding-right:6px">
+        <div key="pos" class="scroll" style="display:flex;flex-direction:column;flex:1;min-height:0;gap:2px;padding:14px 16px 0;animation:nfade .3s ease both">
           {m.positions.map(p => {
-            const open = openRow === p.ticker;
+            const open = openRow === p.ticker, flip = () => setOpenRow(o => (o === p.ticker ? null : p.ticker));
             return (
-              <div class="hov-row ia" onClick={() => setOpenRow(o => (o === p.ticker ? null : p.ticker))}
-                style={`cursor:pointer;border-radius:6px;padding:9px 10px;flex:none;background:${open ? 'rgba(var(--acc-rgb),.13)' : 'rgba(var(--ink-rgb),.03)'}`}>
-                <div style="display:flex;align-items:center;gap:11px">
-                  <span style={`width:44px;flex:none;font:500 11.5px/1 ${F};color:var(--color-neutral-200);overflow:hidden;text-overflow:ellipsis`}>{p.sym}</span>
-                  <span style={`flex:1;font:400 11px/1 ${F};color:var(--color-neutral-500);overflow:hidden;text-overflow:ellipsis;white-space:nowrap`}>{p.name}</span>
-                  <svg viewBox="0 0 64 18" width="64" height="18" preserveAspectRatio="none" style="display:block;flex:none">
-                    <path d={linePath(p.spark.length > 1 ? p.spark : [1, 1], 64, 18, 2)} fill="none" stroke={p.color} stroke-width="1.2" stroke-linecap="round" pathLength="1" stroke-dasharray="1" style="animation:ndraw .9s ease both"></path>
+              <div class={'wpos ia' + (open ? ' on' : '')} role="button" tabIndex={0} aria-expanded={open} onClick={flip} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }}>
+                <div style="display:flex;align-items:center;gap:12px">
+                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span class="t1">{p.sym}</span><span class="t2">{p.name}</span></span>
+                  <svg viewBox="0 0 72 22" width="72" height="22" preserveAspectRatio="none" style="display:block;flex:none" aria-hidden="true">
+                    <path d={linePath(p.spark.length > 1 ? p.spark : [1, 1], 72, 22, 2)} fill="none" stroke={p.color} stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" style="animation:ndraw .9s ease both"></path>
                   </svg>
-                  <span style={`width:86px;flex:none;text-align:right;font:400 11.5px/1 ${F};color:var(--color-neutral-300);font-variant-numeric:tabular-nums`}>{p.valStr}</span>
-                  <span style={`width:58px;flex:none;text-align:right;font:500 11.5px/1 ${F};color:${p.color};font-variant-numeric:tabular-nums`}>{p.pctStr}%</span>
-                  <i class={open ? 'ph ph-caret-up' : 'ph ph-caret-down'} style="font-size:13px;color:var(--color-neutral-600)"></i>
+                  <span class="num" style="width:92px;text-align:right">{p.valStr}</span>
+                  <span class="num" style={`width:72px;text-align:right;color:${p.color}`}>{p.pctStr} %</span>
                 </div>
                 {open && (
-                  <div style="display:flex;gap:26px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(var(--ink-rgb),.08);animation:nfade .3s ease both">
-                    <Mini label={t('Qty')} value={m.fmt(p.qty, p.qty % 1 ? 4 : 0)} />
+                  <div style="display:flex;gap:30px;margin-top:12px;animation:nfade .25s ease both">
+                    <Mini label={t('Qty')} value={m.fmt.m(p.qty, p.qty % 1 ? 4 : 0)} />
                     <Mini label={t('Avg price')} value={`${m.fmt(p.avg, 2)} ${p.avgCur}`} />
-                    <Mini label={t('P/L')} value={`${m.fmt.signed(p.pl, 0)} ${m.cur}`} color={p.color} />
-                    <Mini label={t('Weight')} value={`${p.allocStr}%`} />
+                    <Mini label={t('P/L')} value={`${m.fmt.ms(p.pl, 0)} ${m.cur}`} color={p.color} />
+                    <Mini label={t('Weight')} value={`${p.allocStr} %`} />
                   </div>
                 )}
               </div>
             );
           })}
-          {!m.positions.length && <span style={`font:400 12px/1.5 ${F};color:var(--color-neutral-600);padding:10px`}>{t('No open positions yet.')}</span>}
-          <span style="flex:1"></span>
+          {!m.positions.length && <span class="wfoot" style="padding:10px">{t('No open positions yet.')}</span>}
         </div>
       )}
 
-      {view === 'alloc' && <Alloc m={m} />}
+      {view === 'alloc' && <div style="flex:1;min-height:0;display:flex;padding:0 26px"><Alloc m={m} /></div>}
 
-      <div style="position:relative;display:flex;align-items:center;justify-content:space-between;padding-top:14px;border-top:1px solid rgba(var(--ink-rgb),.08)">
-        <span style={`font:400 11px/1 ${F};color:var(--color-neutral-600)`}>{t('Free cash')} <span style="color:var(--color-neutral-300)">{m.cashStr} {m.cur}</span></span>
-        <span style={`font:400 11px/1 ${F};color:var(--color-neutral-600)`} title={m.divTitle}>{t('Dividends YTD')} <span style="color:var(--color-neutral-300)">{m.divStr}</span></span>
-        <span style={`font:400 11px/1 ${F};color:var(--color-neutral-600)`}>
-          {closed ? t('Opens in {x}', { x: st.market.opensIn || '—' }) : t('{n} holdings · {m} markets', { n: m.d.holdings, m: m.d.markets })}</span>
+      <div style="display:flex;gap:26px;padding:18px 26px 0">
+        <Stat label={t('Free cash')} value={`${m.cashStr} ${m.cur}`} />
+        <Stat label={t('All-time')} value={`${m.allTimeStr} ${m.cur}`} color={m.allTimeColor} />
+        <Stat label={t('Dividends YTD')} value={m.divStr} title={m.divTitle} />
+        <span style="flex:1"></span>
+        {closed && <Stat label={st.market.names} value={t('Opens in {x}', { x: st.market.opensIn || '—' })} />}
       </div>
     </div>
   );
@@ -290,55 +211,18 @@ function Large({ m, st, now, closed, settings }) {
 // ── states ───────────────────────────────────────────────────
 const DIMS = { small: [300, 304], medium: [620, 304], large: [620, 620], rail: [320, 704] };
 
+// the silhouette of the size that is coming, nothing more
 function Loading({ size }) {
   const [w, h] = DIMS[size];
-  const head = (
-    <div style="display:flex;align-items:center;gap:7px">
-      <div style="width:20px;height:20px;border-radius:5px;border:1px solid var(--color-neutral-800);background:rgba(var(--ink-rgb),.04)"></div>
-      <div class="skel" style="width:68px;height:9px"></div>
-      <span style="flex:1"></span>
-      <i class="ph ph-arrow-clockwise spin" style="font-size:13px;color:var(--color-accent-400)"></i>
-    </div>
-  );
-  if (size === 'small') {
-    return (
-      <div style={`width:${w}px;height:${h}px;padding:20px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box`}>
-        {head}
-        <div class="skel" style="width:52px;height:7px;margin-top:auto"></div>
-        <div class="skel" style="width:170px;height:26px"></div>
-        <div class="skel" style="width:74px;height:16px;border-radius:4px"></div>
-        <div class="skel" style="width:100%;height:46px;margin-top:8px;border-radius:6px"></div>
-        <div class="skel" style="width:92px;height:7px;margin-top:8px"></div>
-      </div>
-    );
-  }
-  if (size === 'medium') {
-    return (
-      <div style={`width:${w}px;height:${h}px;padding:22px 24px;display:grid;grid-template-columns:250px 1fr;gap:26px;box-sizing:border-box`}>
-        <div style="display:flex;flex-direction:column;gap:14px">
-          {head}
-          <div class="skel" style="width:60px;height:7px;margin-top:10px"></div>
-          <div class="skel" style="width:200px;height:32px"></div>
-          <div class="skel" style="width:150px;height:18px"></div>
-          <span style="flex:1"></span>
-          <div class="skel" style="width:180px;height:26px"></div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:12px">
-          <div class="skel" style="width:100%;height:12px"></div>
-          <div class="skel" style="width:100%;flex:1;border-radius:6px"></div>
-          <div style="display:flex;gap:8px"><div class="skel" style="flex:1;height:40px;border-radius:6px"></div><div class="skel" style="flex:1;height:40px;border-radius:6px"></div><div class="skel" style="flex:1;height:40px;border-radius:6px"></div></div>
-        </div>
-      </div>
-    );
-  }
+  const big = size === 'large';
+  const rows = size === 'rail' ? 6 : 0;
   return (
-    <div style={`width:${w}px;height:${h}px;padding:24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box`}>
-      {head}
-      <div class="skel" style="width:60px;height:7px;margin-top:8px"></div>
-      <div class="skel" style={`width:${size === 'rail' ? 190 : 260}px;height:36px`}></div>
-      <div class="skel" style="width:120px;height:18px"></div>
-      <div class="skel" style={`width:100%;height:${size === 'rail' ? 84 : 220}px;border-radius:6px`}></div>
-      {[0, 1, 2, 3].map(() => <div class="skel" style="width:100%;height:30px;border-radius:6px"></div>)}
+    <div class="wsize" role="status" aria-label={t('Loading…')} style={`width:${w}px;height:${h}px;padding:${big ? 28 : 24}px 24px`}>
+      <div class="skel" style={`width:${size === 'small' || size === 'rail' ? 190 : big ? 290 : 240}px;height:${big ? 44 : 34}px;border-radius:12px`}></div>
+      <div class="skel" style="width:130px;height:14px;margin-top:14px"></div>
+      <div class="skel" style={`width:100%;${rows ? 'height:120px' : 'flex:1'};margin-top:24px;border-radius:16px`}></div>
+      {Array.from({ length: rows }, () => <div class="skel" style="width:100%;height:38px;border-radius:12px;margin-top:10px"></div>)}
+      <span class="wfoot" style="margin-top:16px">{t('Loading your portfolio…')}</span>
     </div>
   );
 }
@@ -352,65 +236,33 @@ function ErrorBlock({ st, now, compact }) {
     <div style={`display:flex;flex-direction:column;justify-content:center;gap:${compact ? 9 : 12}px`}>
       <div style="display:flex;align-items:center;gap:9px">
         <i class="ph ph-warning-circle" style={`font-size:17px;color:${DOWN}`}></i>
-        <span style={`font:500 ${compact ? 13 : 14}px/1.2 ${F};color:var(--color-neutral-200)`}>{c.title}</span>
+        <span style={`font:600 ${compact ? 14 : 16}px/1.2 ${F};color:var(--color-neutral-100)`}>{c.title}</span>
       </div>
-      <p style={`font:400 ${compact ? 11.5 : 12.5}px/1.6 ${F};color:var(--color-neutral-400);margin:0;max-width:36ch`}>
-        {c.network ? t('No answer from Trading 212 — check your internet connection.') : <>{t('Trading 212 returned')} <span class="mono" style={`font-size:${compact ? 10.5 : 11.5}px;color:${DOWN}`}>{c.code}</span>.</>}
+      <p style={`font:450 ${compact ? 12 : 13}px/1.5 ${F};color:var(--color-neutral-400);margin:0;max-width:52ch`}>
+        {c.network ? t('No answer from Trading 212 — check your internet connection.') : <>{t('Trading 212 returned')} <span style={`color:${DOWN}`}>{c.code}</span>.</>}
         {' '}{c.hint}{hasData ? ' ' + t('Values are from the last successful sync and are no longer live.') : ''}</p>
       <div style="display:flex;gap:9px;margin-top:4px">
         <Btn kind="primary" onClick={() => api.openSettings('account')}>{t('Reconnect')}</Btn>
         <Btn kind="ghost" onClick={() => api.refresh()} style="color:var(--color-neutral-400)">{t('Retry')}</Btn>
       </div>
-      {secs != null && <span style={`font:400 10.5px/1 ${F};color:var(--color-neutral-600);margin-top:2px`}>{t('Next automatic retry in {n} s', { n: secs })}</span>}
+      {secs != null && <span class="wfoot">{t('Next automatic retry in {n} s', { n: secs })}</span>}
     </div>
   );
 }
 
 function ErrorView({ size, m, st, now }) {
   const [w, h] = DIMS[size];
-  const last = m.d ? (
-    <>
-      <Eyebrow size={10} mb={9}>{t('Last known · {t}', { t: hhmm(st.lastSync) })}</Eyebrow>
-      <div style="display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;opacity:.6">
-        <span style={`font:300 ${size === 'small' ? 28 : 34}px/1 ${F};letter-spacing:-.03em;color:var(--color-neutral-300)`}>{m.sp.int}</span>
-        <span style={`font:400 12px/1 ${F};color:var(--color-neutral-600)`}>{m.cur}</span>
-      </div>
-    </>
-  ) : <Eyebrow size={10}>{t('No data yet')}</Eyebrow>;
-  const flat = m.d ? (
-    <svg viewBox="0 0 250 40" width="100%" height="40" preserveAspectRatio="none" style="display:block;opacity:.3">
-      <path d={linePath(m.values, 250, 40, 4)} fill="none" stroke="var(--color-neutral-600)" stroke-width="1.3"></path>
-    </svg>
-  ) : null;
-  const head = label => (
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:22px">
-      <Tile px={22} muted />
-      <span style={`font:500 12px/1 ${F};color:var(--color-neutral-500)`}>{label}</span>
+  const narrow = size === 'small' || size === 'rail';
+  const last = m.d && (
+    <div style="display:flex;flex-direction:column;gap:9px;opacity:.7">
+      <span class="wlabel">{t('Last known · {t}', { t: hhmm(st.lastSync) })}</span>
+      <BigValue m={m} size={size === 'small' ? 26 : 34} dim />
     </div>
   );
-  if (size === 'medium' || size === 'large') {
-    return (
-      <div style={`width:${w}px;height:${h}px;padding:22px 24px;display:grid;grid-template-columns:250px 1fr;gap:26px;box-sizing:border-box;${size === 'large' ? 'grid-template-rows:1fr' : ''}`}>
-        <div style="display:flex;flex-direction:column">
-          {head(size === 'large' ? 'Trading 212 · Invest' : 'Invest · Portfolio')}
-          {last}
-          <span style="flex:1"></span>
-          {flat}
-        </div>
-        <div style="display:flex;flex-direction:column;justify-content:center;padding-left:24px;border-left:1px solid rgba(var(--ink-rgb),.08)">
-          <ErrorBlock st={st} now={now} />
-        </div>
-      </div>
-    );
-  }
   return (
-    <div style={`width:${w}px;height:${h}px;padding:20px;display:flex;flex-direction:column;box-sizing:border-box`}>
-      {head(t('Portfolio'))}
+    <div class="wsize" style={`width:${w}px;height:${h}px;padding:${narrow ? 22 : 26}px;${narrow ? '' : 'justify-content:space-between'}`}>
       {last}
-      <div style={`margin-top:${size === 'rail' ? 40 : 16}px;padding-top:${size === 'rail' ? 20 : 14}px;border-top:1px solid rgba(var(--ink-rgb),.08)`}>
-        <ErrorBlock st={st} now={now} compact />
-      </div>
-      {size === 'rail' && <><span style="flex:1"></span>{flat}</>}
+      <div style={narrow ? `margin-top:${last ? 'auto' : '18px'}` : last ? '' : 'margin:auto 0'}><ErrorBlock st={st} now={now} compact={narrow} /></div>
     </div>
   );
 }
@@ -422,6 +274,8 @@ function App({ init }) {
   const [settings, setSettings] = useState(init.settings);
   const now = useNow(1000);
   useEffect(() => { api.onState(setSt); api.onSettings(setSettings); }, []);
+  const [, sysTick] = useState(0);
+  useEffect(() => onSystemTheme(() => { applied.current = ''; sysTick(n => n + 1); }), []);
   const themeKey = [settings.theme, settings.accent, settings.tint, settings.textColor, settings.bgColor, (settings.bgColors || []).join()].join('|');
   const applied = useRef('');
   if (applied.current !== themeKey) { applied.current = themeKey; applyTheme(settings.theme, settings.accent, settings.tint, settings.textColor, settings.bgColor, settings.bgColors); }
@@ -478,9 +332,11 @@ function App({ init }) {
     body = size === 'small' ? <Small {...P} /> : size === 'large' ? <Large {...P} /> : size === 'rail' ? <Rail {...P} /> : <Medium {...P} />;
   }
   const [w, h] = DIMS[size] || DIMS.medium;
-  const ov = status === 'first-run' || status === 'error' || !st.data ? [0, 0] : size === 'medium' ? [0.09, 0.45] : size === 'large' ? [0.08, 0.4] : [0, 0];
-  const bg = useMemo(() => ditheredBg(settings.theme, settings.accent, settings.tint || 0, w, h, ov[0], ov[1]),
-    [settings.theme, settings.accent, settings.tint, settings.bgColor, (settings.bgColors || []).join(), w, h, ov[0], ov[1]]);
+  // the light at the top of the card is the day itself: colour = up or down, strength = how much
+  const mood = status === 'live' || status === 'closed' ? moodOf(m.chgPct, status === 'closed') : null;
+  const sys = settings.theme === 'system' ? document.documentElement.dataset.mode : '';
+  const bg = useMemo(() => ditheredBg(settings.theme, settings.accent, settings.tint || 0, w, h, 0, .45, { mood }),
+    [settings.theme, sys, settings.accent, settings.tint, settings.bgColor, (settings.bgColors || []).join(), w, h, mood && mood.color, mood && mood.level]);
   return (
     <div class="stage">
       <div key={size + (status === 'first-run' ? '-fr' : '')} class={'wg' + (settings.lockPosition || POPOVER ? '' : ' draggable')} style={`width:${w}px;height:${h}px;background:url(${bg}) 0 0/100% 100% no-repeat`}

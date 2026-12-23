@@ -57,9 +57,9 @@
   --color-section-glow: #353b80;
   --color-section-ghost: #4c5397;
 
-  --font-heading: "Inter", system-ui, sans-serif;
+  --font-heading: var(--font);
   --font-heading-weight: 500;
-  --font-body: "Inter", system-ui, sans-serif;
+  --font-body: var(--font);
 
   --space-1: 2.8px;
   --space-2: 5.6px;
