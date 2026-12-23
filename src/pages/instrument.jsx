@@ -92,7 +92,7 @@ export function Instrument({ ticker, m }) {
             wrapStyle="flex:none;height:clamp(200px,30vh,320px);margin:12px 0 0" grid={avgLine} />
         ) : (
           <div style="display:flex;align-items:center;justify-content:center;min-height:200px;padding-right:var(--pad)">
-            {pr.loading ? <Spinner size={18} /> : <span class="muted">{t('No price history for this instrument (Yahoo Finance doesn’t know it).')}</span>}
+            {pr.loading ? <Spinner size={18} /> : <span class="muted">{t('No price history right now: Yahoo Finance doesn’t know this instrument or isn’t answering.')}</span>}
           </div>
         )}
         {vals && <div class="axis">{[0, 1, 2, 3].map(i => {
@@ -133,7 +133,7 @@ export function Instrument({ ticker, m }) {
             {ks.data && ks.data.pe != null && <Fact label={t('P/E ratio')} value={m.fmt(ks.data.pe, 1)} />}
             {ks.data && ks.data.divYield != null && <Fact label={t('Dividend yield')} value={m.fmt(ks.data.divYield * 100, 2) + ' %'} />}
             {ks.data && ks.data.eps != null && <Fact label="EPS" value={m.fmt(ks.data.eps, 2)} />}
-            <Fact label={pos ? t('First bought') : t('Market')} value={pos && pos.opened ? dfmt(pos.opened) : marketName(ticker)} />
+            <Fact label={pos && pos.opened ? t('First bought') : t('Market')} value={pos && pos.opened ? dfmt(pos.opened) : marketName(ticker)} />
           </div>
         </Card>
       )}

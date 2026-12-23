@@ -4,6 +4,30 @@ Each version: `## X.Y.Z`, then `### cs` and `### en` with one `- ` line per chan
 The release workflow publishes the section of the tagged version as the GitHub release notes,
 and the update window in the app shows these lines (in the app's language).
 
+## 2.0.0
+### cs
+- Úplně nový vzhled aplikace i widgetu: nové písmo, velký graf bez rámečků, plovoucí menu, motivy Studio, Denní světlo a Podle systému; pozadí se jemně zbarví podle toho, jak se dnes daří
+- Nová stránka Analýza: srovnání s indexem (MSCI World, S&P 500 a další), největší propad, výnos tvých peněz a co by bylo, kdyby šly peníze do indexu
+- Složení portfolia i s obsahem fondů: sektory, firmy, měny a země
+- Výhled dividend na 12 měsíců a kalkulačka vyvážení podle cílových vah
+- Poznámky u instrumentů s připomínkou a týdenní souhrn v sobotu ráno
+- Skrytí částek jedním klikem (Ctrl+Shift+H), procenta zůstanou
+- Rychlé hledání (Ctrl+K) umí i stránky a akce, Ctrl+1 až 9 přepíná stránky, celá aplikace jde ovládat z klávesnice
+- Daně: přepočet jednotným kurzem u účtů mimo Kč, zohlednění splitů akcií a export pro Excel
+- Graf výkonnosti jde uložit jako obrázek jen s procenty
+- Přesnější výnosy při vkladech a výběrech, svátky a zkrácené dny burz, spolehlivější stahování při výpadku sítě
+### en
+- A completely new look of the app and the widget: new typeface, a large chart without boxes, a floating menu, the themes Studio, Daylight and Like the system; the background takes a hint of colour from how the day goes
+- New Analysis page: comparison with an index (MSCI World, S&P 500 and more), the deepest fall, the return on your money and what the index would have made of it
+- What the portfolio is made of with funds opened up: sectors, companies, currencies and countries
+- Dividend forecast for 12 months and a rebalancing calculator for target weights
+- Notes on instruments with a reminder and a weekly summary on Saturday morning
+- Hide amounts with one click (Ctrl+Shift+H), percentages stay
+- Quick search (Ctrl+K) also finds pages and actions, Ctrl+1 to 9 switches pages, the whole app works from the keyboard
+- Taxes: yearly tax-office rate for accounts outside CZK, stock splits taken into account and an export for Excel
+- The performance chart can be saved as a picture with percentages only
+- More accurate returns around deposits and withdrawals, exchange holidays and short days, more reliable downloads when the network fails
+
 ## 1.11.1
 ### cs
 - Heatmapa Nasdaq-100 se znovu načte: Wikipedie z článku odstranila tabulku firem, seznam se teď bere přímo z Nasdaq (záložně Slickcharts), sektory ze seznamu S&P 500 a Yahoo

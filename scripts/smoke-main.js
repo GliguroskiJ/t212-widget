@@ -42,8 +42,9 @@ app.whenReady().then(async () => {
   await wait(2500);
   const sw = wins().find(w => w.webContents.getURL().includes('app.html'));
   fs.writeFileSync(OUT + '/4-settings.png', (await sw.webContents.capturePage()).toPNG());
-  for (const r of ['overview', 'activity/orders', 'activity/transactions', 'holdings', 'pies', 'orders', 'reports']) {
-    sw.webContents.send('app-goto', r); await wait(1200);
+  for (const r of ['overview', 'activity/orders', 'activity/transactions', 'holdings', 'pies', 'orders', 'reports',
+    'analysis/performance', 'analysis/exposure', 'analysis/dividends', 'analysis/rebalance', 'instrument/NVDA_US_EQ', 'tax', 'watchlist', 'news', 'heatmap', 'calendar', 'notifications', 'settings/system']) {
+    sw.webContents.send('app-goto', r); await wait(900);
     fs.writeFileSync(OUT + '/app-' + r.replace('/', '_') + '.png', (await sw.webContents.capturePage()).toPNG());
   }
   const st = await sw.webContents.executeJavaScript("window.api.lib('status')");

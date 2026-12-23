@@ -614,7 +614,7 @@ function OsNotify({ s, set }) {
         <Row title={t('News')} desc={t('New stories tagged with the company. Several at once arrive as one summary.')}><Switch on={n.news} onChange={v => put({ news: v })} /></Row>
         <Row title={t('Calendar')} desc={t('Results, ex-dividend and dividend payout dates — the day before and on the day.')}><Switch on={n.event} onChange={v => put({ event: v })} /></Row>
         <Row title={t('Your reminders')} desc={t('Notes on an instrument with a date to come back to them.')}><Switch on={n.note} onChange={v => put({ note: v })} /></Row>
-        <Row title={t('Weekly summary')} desc={t('How the week went, once the markets close on Friday.')}><Switch on={n.week} onChange={v => put({ week: v })} /></Row>
+        <Row title={t('Weekly summary')} desc={t('How the week went, every Saturday morning.')}><Switch on={n.week} onChange={v => put({ week: v })} /></Row>
         <Row title={t('Test notification')} desc={MAC ? t('If nothing appears, allow notifications for T212 Widget in System Settings → Notifications.') : t('If nothing appears, check Settings → System → Notifications and Focus / Do not disturb.')}>
           <button type="button" class="btn btn-secondary" style="font-size:12.5px" onClick={async () => { await api.lib('testNote'); setSent(true); setTimeout(() => setSent(false), 2500); }}>
             <i class={'ph ' + (sent ? 'ph-check' : 'ph-bell-ringing')}></i>{sent ? t('Sent') : t('Send test')}</button></Row>
