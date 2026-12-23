@@ -4,6 +4,8 @@
 const { EventEmitter } = require('events');
 const { marketStatus } = require('./market');
 const { reconstruct } = require('./backfill');
+const { timedFetch } = require('./net');
+const { dietz } = require('./perf');
 
 const BASES = {
   live: 'https://live.trading212.com',
@@ -87,12 +89,15 @@ function downsample(arr, max) {
   return out;
 }
 
+const FULL_V = 2;      // version of the full-history rebuild: a newer one replaces the old estimates once
+
 class Poller extends EventEmitter {
   constructor({ store, fetchImpl }) {
     super();
     this.store = store;
-    this.fetch = fetchImpl || fetch;
+    this.fetch = timedFetch(fetchImpl || fetch);
     this.timer = null;
+    this.epoch = 0;              // +1 on every account change: answers from an older epoch are thrown away
     this.busy = false;
     this.status = 'loading';
     this.error = null;
@@ -134,6 +139,9 @@ class Poller extends EventEmitter {
 
   resetForNewAccount() {
     this.stop();
+    this.epoch++;
+    this.busy = false;
+    this.bfRunning = this.fullRunning = this.divRunning = false;
     this.raw = null;
     this.lastSync = null;
     this.divFetchedAt = 0;
@@ -167,11 +175,13 @@ class Poller extends EventEmitter {
     }
     if (this.busy) return;
     this.busy = true;
+    const epoch = this.epoch;
     this.lastCycleAt = Date.now();
     const settings = this.store.all();
     try {
       const summary = await apiGet(this.fetch, settings.env, creds, '/equity/account/summary').catch(e => { e.scope = 'Account data'; throw e; });
       const positions = await apiGet(this.fetch, settings.env, creds, '/equity/positions').catch(e => { e.scope = 'Portfolio'; throw e; });
+      if (epoch !== this.epoch) return;       // the account was switched meanwhile: not ours any more
       const t = Date.now();
       this.raw = { summary, positions: Array.isArray(positions) ? positions : [], dividendsYTD: this.raw ? this.raw.dividendsYTD : null, t };
       this.lastSync = t;
@@ -181,6 +191,7 @@ class Poller extends EventEmitter {
       if (settings.fillGaps !== false) this.maybeBackfill(prevT);
       this.market = marketStatus(new Date(), this.marketCodes());
       await this.updateFx(summary.currency, settings.displayCurrency);
+      if (epoch !== this.epoch) return;
       this.error = null;
       this.nextRetryAt = null;
       this.status = (this.market.open || !settings.pauseWhenClosed) ? 'live' : 'closed';
@@ -192,6 +203,7 @@ class Poller extends EventEmitter {
       const openish = this.market.open || !settings.pauseWhenClosed;
       this.schedule(openish ? Math.max(10, settings.refreshSeconds) * 1000 : 10 * 60e3);
     } catch (e) {
+      if (epoch !== this.epoch) return;
       const status = e.status || 0;
       let kind = 'network';
       if (status === 401) kind = 'auth';
@@ -204,7 +216,7 @@ class Poller extends EventEmitter {
       this.status = 'error';
       this.schedule(retryAt - Date.now());
     } finally {
-      this.busy = false;
+      if (epoch === this.epoch) this.busy = false;
     }
     this.emitState();
   }
@@ -229,6 +241,11 @@ class Poller extends EventEmitter {
       arr.push(p.currentPrice);
       if (arr.length > 48) arr.splice(0, arr.length - 48);
     }
+    // prices at the start of the week (Saturday's summary compares with them)
+    const mon = new Date(t); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+    const wk = localDate(mon.getTime());
+    if (h.week !== wk) { h.week = wk; h.posWeek = {}; }
+    for (const p of positions) { const k = p.instrument && p.instrument.ticker; if (k && !(k in h.posWeek)) h.posWeek[k] = p.currentPrice; }
     for (const k of Object.keys(h.posHist)) {
       if (!positions.some(p => p.instrument && p.instrument.ticker === k)) delete h.posHist[k];
     }
@@ -243,6 +260,7 @@ class Poller extends EventEmitter {
     const from = prevT || now - 4.5 * 86400e3;          // first run: seed the last few trading days
     if (now - from < 15 * 60e3) return;
     this.bfRunning = true;
+    const epoch = this.epoch;
     try {
       const h = this.store.history;
       h.symbols = h.symbols || {};
@@ -250,6 +268,7 @@ class Poller extends EventEmitter {
         fetchImpl: this.fetch, summary: this.raw.summary, positions: this.raw.positions,
         from, to: this.raw.t, symbolCache: h.symbols
       });
+      if (epoch !== this.epoch || h !== this.store.history) return;
       if (pts.length) {
         h.points = h.points.concat(pts).sort((a, b) => a[0] - b[0]);
         // yesterday's close may now be known → fix today's P/L baseline
@@ -264,13 +283,14 @@ class Poller extends EventEmitter {
     } catch (e) {
       this.lastBackfill = { at: Date.now(), points: 0, error: String(e && e.message || e) };
     } finally {
-      this.bfRunning = false;
+      if (epoch === this.epoch) this.bfRunning = false;
     }
   }
 
   async fetchDividends(env, creds) {
     if (this.divRunning) return;
     this.divRunning = true;
+    const epoch = this.epoch;
     try {
       const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
       let total = 0;
@@ -293,16 +313,17 @@ class Poller extends EventEmitter {
         }
         next = older ? null : res.nextPagePath || null;
       }
+      if (epoch !== this.epoch) return;
       if (this.raw) { this.raw.dividendsYTD = total; this.store.history.last = this.raw; this.store.saveHistorySoon(); }
       this.divFetchedAt = Date.now();
       this.divError = null;
     } catch (e) {
+      if (epoch !== this.epoch) return;
       // keep the real answer from Trading 212 so the UI can show it instead of guessing
       this.divError = { code: e.status || 0, message: e.message || String(e), at: Date.now() };
       this.divFetchedAt = Date.now() - 27 * 60e3; // try again in ~3 min
     } finally {
-      this.divRunning = false;
-      this.emitState();
+      if (epoch === this.epoch) { this.divRunning = false; this.emitState(); }
     }
   }
 
@@ -342,8 +363,9 @@ class Poller extends EventEmitter {
     if (!lib.data.complete.orders || !lib.data.complete.transactions) return;   // needs both histories
     const h = this.store.history;
     const acc = lib.data.account;
-    if (!force && h.full && h.full.account === acc && (h.full.points || Date.now() - h.full.at < 86400e3)) return;
+    if (!force && h.full && h.full.account === acc && (h.full.points ? h.full.v === FULL_V : Date.now() - h.full.at < 86400e3)) return;
     this.fullRunning = true;
+    const epoch = this.epoch;
     try {
       const { rebuild } = require('./fullhistory');
       const real = h.points.filter(p => !p[3]);
@@ -351,20 +373,22 @@ class Poller extends EventEmitter {
       const pts = await rebuild({
         orders: lib.data.orders, transactions: lib.data.transactions, dividends: lib.data.dividends,
         positions: this.raw.positions, summary: this.raw.summary, until,
-        prices: (tk, isin, ref, from) => lib.dailyCloses(tk, isin, ref, from)
+        prices: (tk, isin, ref, from) => lib.dailyCloses(tk, isin, ref, from),
+        splits: (tk, isin, ref) => lib.splits(tk, isin, ref)
       });
+      if (epoch !== this.epoch || h !== this.store.history) return;
       if (pts.length) {
         // replace older estimates with the rebuilt series; recorded points stay untouched
         const cut = pts[pts.length - 1][0];
         h.points = pts.concat(h.points.filter(p => !(p[3] && p[0] <= cut))).sort((a, b) => a[0] - b[0]);
       }
-      h.full = { account: acc, at: Date.now(), points: pts.length, from: pts.length ? pts[0][0] : null };
+      h.full = { account: acc, at: Date.now(), v: FULL_V, points: pts.length, from: pts.length ? pts[0][0] : null };
       this.store.saveHistorySoon();
       this.emitState();
     } catch (e) {
       h.full = { account: acc, at: Date.now(), points: 0, error: String(e && e.message || e) };
     } finally {
-      this.fullRunning = false;
+      if (epoch === this.epoch) this.fullRunning = false;
     }
   }
 
@@ -439,7 +463,9 @@ class Poller extends EventEmitter {
     if (!RANGE_MS[range] && range !== 'YTD') {
       const db = h.dayBase || { pl };
       const abs = pl - db.pl;
-      return { range: '1D', abs, pct: value - abs ? (abs / (value - abs)) * 100 : 0, basePl: db.pl, from: startOfToday(), partial: false };
+      const sod = startOfToday();
+      const today = db.value > 0 ? [[sod, db.value, db.pl], ...pts.filter(p => p[0] > sod), [Date.now(), value, pl]] : [];
+      return { range: '1D', abs, pct: this.pctOf(today, abs, value), basePl: db.pl, from: sod, partial: false };
     }
     const from = rangeStart(range);
     let base = null;
@@ -453,7 +479,14 @@ class Poller extends EventEmitter {
     }
     if (!base) return { range, abs: 0, pct: 0, basePl: pl, from, partial: true };
     const abs = pl - base[2];
-    return { range, abs, pct: value - abs ? (abs / (value - abs)) * 100 : 0, basePl: base[2], from: base[0], partial };
+    const run = pts.filter(p => p[0] >= base[0] && Number.isFinite(p[2]));
+    return { range, abs, pct: this.pctOf([...run, [Date.now(), value, pl]], abs, value), basePl: base[2], from: base[0], partial };
+  }
+
+  // gain in % of the money that was working in the period (Modified Dietz: deposits weighted by time)
+  pctOf(run, abs, value) {
+    const r = dietz(run, abs);
+    return (r || !(value - abs) ? r : abs / (value - abs)) * 100;
   }
 
   payload() {
@@ -482,7 +515,7 @@ class Poller extends EventEmitter {
     const dayBase = this.store.history.dayBase || { pl };
     const dayAbs = pl - dayBase.pl;
     const value = summary.totalValue || 0;
-    const prevVal = value - dayAbs;
+    const day = this.period('1D', pl, value, 0);
     const posHist = this.store.history.posHist;
     const sumVal = positions.reduce((a, p) => a + ((p.walletImpact && p.walletImpact.currentValue) || 0), 0) || 1;
     const pos = positions.map(p => {
@@ -528,7 +561,7 @@ class Poller extends EventEmitter {
         allTimePL: pl * fx,
         allTimePct: inv.totalCost ? (pl / inv.totalCost) * 100 : 0,
         dayAbs: dayAbs * fx,
-        dayPct: prevVal ? (dayAbs / prevVal) * 100 : 0,
+        dayPct: day.pct,
         dividendsYTD: dividendsYTD == null ? null : dividendsYTD * fx,
         holdings: positions.length,
         markets: markets.size,
@@ -545,4 +578,4 @@ class Poller extends EventEmitter {
   emitState() { this.emit('state', this.payload()); }
 }
 
-module.exports = { Poller, apiGet, apiRequest, ApiError, shortTicker, marketOf, baseFor, localDate };
+module.exports = { rangeStart, Poller, apiGet, apiRequest, ApiError, shortTicker, marketOf, baseFor, localDate };

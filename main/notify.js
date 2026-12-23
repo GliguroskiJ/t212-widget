@@ -66,7 +66,7 @@ class Notifier extends EventEmitter {
     this.now = now || Date.now;
     this.file = path.join(dir, 'notifications.json');
     const d = readJson(this.file, null) || {};
-    this.d = { items: Array.isArray(d.items) ? d.items : [], alerts: {} };
+    this.d = { items: Array.isArray(d.items) ? d.items : [], alerts: {}, lastWeek: d.lastWeek || null };
     for (const [tk, a] of Object.entries(d.alerts || {})) { const x = normAlert(a); if (x) this.d.alerts[tk] = x; }
     this._t = null;
     this._fresh = [];        // new unread items since the last 'change' → system notifications
@@ -147,11 +147,14 @@ class Notifier extends EventEmitter {
         if (!q || !q.last) continue;
         if (q.currency && a.cur !== q.currency) { a.cur = q.currency; dirty = true; }   // quote currency, shown next to price levels
         const base = { type: 'alert', ticker: tk, sym: a.sym, name: a.name, price: q.last, currency: q.currency || null };
-        if (r.day && q.prevClose) {
+        // the move belongs to the session it happened in: after midnight, at a weekend or on a holiday Yahoo still
+        // sends the last session, which must not be reported once more as "today"
+        const session = q.at ? dayStr(q.at) : dayStr(this.now());
+        if (r.day && q.prevClose && session === dayStr(this.now())) {
           const pct = (q.last / q.prevClose - 1) * 100;
           if (Math.abs(pct) >= r.day) {
             const up = pct > 0;
-            if (this.add({ ...base, key: `alert:${tk}:${dayStr(this.now())}:${up ? 'up' : 'down'}`, rule: 'day', pct, threshold: r.day })) n++;
+            if (this.add({ ...base, key: `alert:${tk}:${session}:${up ? 'up' : 'down'}`, rule: 'day', pct, threshold: r.day })) n++;
           }
         }
         // level rules: [state key, level in quote currency, +1 = fire at/above, −1 = at/below, extra item fields]
@@ -201,6 +204,32 @@ class Notifier extends EventEmitter {
     const n = before - this.d.items.length;
     if (n) this.changed();
     return n;
+  }
+
+  // ── reminders on notes, weekly summary ─────────────────────
+  // notes = { ticker: { text, remind, sym, name } } → one notification when the day comes
+  checkNotes(notes) {
+    let n = 0;
+    for (const [tk, x] of Object.entries(notes || {})) {
+      if (!x || !x.remind || x.remind > this.now() || this.now() - x.remind > 14 * DAY) continue;
+      if (this.add({ key: `note:${tk}:${x.remind}`, type: 'note', ticker: tk, sym: x.sym || tk, name: x.name || '', text: String(x.text || '').slice(0, 300) })) n++;
+    }
+    if (n) this.changed();
+    return n;
+  }
+
+  // Saturday from 9:00: how the week went. `week` = { abs, pct, currency, best, worst }
+  checkWeek(week) {
+    const d = new Date(this.now());
+    if (d.getDay() !== 6 || d.getHours() < 9) return 0;
+    const key = 'week:' + dayStr(this.now());
+    if (this.d.items.some(x => x.key === key) || this.d.lastWeek === key) return 0;
+    const w = week();
+    if (!w) return 0;
+    this.d.lastWeek = key;                       // stays known after the notification is deleted
+    this.add({ ...w, key, type: 'week' });
+    this.changed();
+    return 1;
   }
 
   // ── today's / tomorrow's calendar events ───────────────────

@@ -9,7 +9,7 @@ const DEFAULTS = {
   size: 'medium',              // 'small' | 'medium' | 'large' | 'rail'
   largeView: 'chart',          // 'chart' | 'positions' | 'alloc'
   range: '1D',                 // '1D' | '1W' | '1M' | '6M' | 'YTD' | '1Y' | 'ALL'
-  theme: 'acrylic',            // 'acrylic' | 'solid' | 'gradient' | 'blueprint' | 'carbon'
+  theme: 'studio',             // 'studio' | 'acrylic' | 'solid' | 'gradient' | 'blueprint' | 'carbon'
   bgColor: '#16171f',          // colour of the 'solid' background
   bgColors: ['#3b2f80', '#0f4b5c', '#5c1f45'],   // 2–3 colours of the 'gradient' background
   accent: '#9184d9',           // accent colour (hex) — drives the whole Nocturne accent ramp
@@ -43,9 +43,68 @@ const DEFAULTS = {
   autoUpdate: true,            // check GitHub Releases on start, after sleep and daily at 12:00 — always asks first
   skippedVersion: null,        // "Skip this version" → no automatic prompt for it
   heatmapIndex: 'sp500',       // last map on the Heatmaps page: one of indices.HEATMAPS
+  privacy: false,              // hide amounts everywhere (percentages stay)
+  sideMini: false,             // app sidebar reduced to icons
+  benchmark: 'world',          // index the Performance page compares with (see main/benchmarks.js)
+  targets: {},                 // target weights for the rebalancing calculator: { ticker: % }
+  notes: {},                   // notes on instruments: { ticker: { text, at, remind, sym, name } }
+  uiRev: 2,                    // generation of the look (one-time migrations)
   navOrder: [],                // sidebar order (tab keys); [] = default order
   navHidden: []                // sidebar tabs hidden from the menu (Overview can't be hidden)
 };
+
+// ── validation: nothing the windows (or an edited settings.json) send may break the app ──
+const HEX = /^#[0-9a-f]{6}$/i;
+const oneOf = (...l) => v => (l.includes(v) ? v : undefined);
+const bool = v => (typeof v === 'boolean' ? v : undefined);
+const range = (lo, hi) => v => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+const hex = v => (HEX.test(v) ? v : undefined);
+const plain = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : undefined);
+const nullable = f => v => (v === null ? null : f(v));
+const strings = max => v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.length <= 40).slice(0, max) : undefined);
+const xy = v => (plain(v) && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : undefined);
+const RANGES = ['1D', '1W', '1M', '6M', 'YTD', '1Y', 'ALL'];
+const SIZES = ['small', 'medium', 'large', 'rail'];
+const CHECK = {
+  env: oneOf('live', 'demo'), size: oneOf(...SIZES), popoverSize: oneOf(...SIZES), largeView: oneOf('chart', 'positions', 'alloc'),
+  range: oneOf(...RANGES), appRange: oneOf(...RANGES), theme: v => (typeof v === 'string' && /^[a-z]{2,20}$/.test(v) ? v : undefined),
+  bgColor: hex, accent: hex, textColor: v => (v === 'auto' ? v : hex(v)),
+  bgColors: v => (Array.isArray(v) && v.length >= 2 && v.length <= 3 && v.every(x => HEX.test(x)) ? v : undefined),
+  tint: range(0, 1), opacity: range(0.5, 1), refreshSeconds: range(10, 3600), motion: oneOf('full', 'subtle', 'off'),
+  numberFormat: oneOf('en', 'cs'), language: oneOf('cs', 'en'), displayCurrency: oneOf('account', 'CZK', 'EUR', 'USD', 'GBP'),
+  pauseWhenClosed: bool, fillGaps: bool, startWithWindows: bool, alwaysOnTop: bool, lockPosition: bool, showWidget: bool, autoUpdate: bool,
+  privacy: bool, sideMini: bool, firstLaunchDone: bool, appMaximized: bool, widgetPos: nullable(xy), appBounds: nullable(xy),
+  macMode: oneOf('menubar', 'desktop', 'both'), menuBarText: oneOf('value', 'change', 'none'), osNotify: plain, newsSubs: plain, newsSources: plain, newsFeeds: plain,
+  watchlist: v => (Array.isArray(v) ? v.filter(x => x && typeof x.ticker === 'string').slice(0, 500) : undefined),
+  skippedVersion: nullable(v => (typeof v === 'string' ? v.slice(0, 20) : undefined)), heatmapIndex: v => (typeof v === 'string' ? v.slice(0, 20) : undefined),
+  navOrder: strings(60), navHidden: strings(60), benchmark: v => (typeof v === 'string' ? v.slice(0, 20) : undefined),
+  targets: v => {
+    if (!plain(v)) return undefined;
+    const out = {};
+    for (const [k, x] of Object.entries(v).slice(0, 500)) { const n = Number(x); if (Number.isFinite(n) && n >= 0 && n <= 100) out[k.slice(0, 40)] = n; }
+    return out;
+  },
+  notes: v => {
+    if (!plain(v)) return undefined;
+    const out = {};
+    for (const [k, x] of Object.entries(v).slice(0, 1000)) {
+      const text = String((x && x.text) || '').slice(0, 4000);
+      if (text.trim() || (x && x.remind)) out[k.slice(0, 40)] = { text, at: Number(x.at) || null, remind: Number(x.remind) || null, sym: String(x.sym || '').slice(0, 20), name: String(x.name || '').slice(0, 120) };
+    }
+    return out;
+  },
+  uiRev: range(1, 100)
+};
+// only known keys with a usable value get through
+function clean(patch) {
+  const out = {};
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULTS, k)) continue;
+    const x = CHECK[k] ? CHECK[k](v) : v;
+    if (x !== undefined) out[k] = x;
+  }
+  return out;
+}
 
 function atomicWrite(file, data) {
   const tmp = file + '.tmp';
@@ -53,8 +112,14 @@ function atomicWrite(file, data) {
   fs.renameSync(tmp, file);
 }
 
+// An unreadable file (power cut, a full disk) is set aside instead of being overwritten by the defaults.
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  let txt;
+  try { txt = fs.readFileSync(file, 'utf8'); } catch { return fallback; }
+  try { return JSON.parse(txt); } catch {
+    try { fs.renameSync(file, file + '.damaged'); } catch {}
+    return fallback;
+  }
 }
 
 class Store {
@@ -67,12 +132,16 @@ class Store {
     // a GitHub token could be saved by 1.6.x — the option is gone, so is the file
     try { fs.unlinkSync(path.join(dir, 'github-token.bin')); } catch {}
     this.historyFile = path.join(dir, 'history.json');
-    this.settings = { ...DEFAULTS, ...readJson(this.settingsFile, {}) };
+    const saved = readJson(this.settingsFile, {}) || {};
+    this.settings = { ...DEFAULTS, ...clean(saved) };
     // background types from older versions → current ones
     const LEGACY = { slate: ['solid', '#232532'], ink: ['solid', '#1b1d2c'], oled: ['solid', '#000000'], indigo: ['solid', '#262b66'],
       porcelain: ['solid', '#eef0f6'], clear: ['acrylic'], frost: ['acrylic'], aurora: ['gradient'], mesh: ['gradient'], ember: ['gradient'] };
     const lg = LEGACY[this.settings.theme];
     if (lg) { this.settings.theme = lg[0]; if (lg[1]) this.settings.bgColor = lg[1]; }
+    // 2.0 brought a new look: the former default background moves to the new default once (it can be picked again)
+    if (Object.keys(saved).length && !saved.uiRev && this.settings.theme === 'acrylic' && !(this.settings.tint > 0)) this.settings.theme = DEFAULTS.theme;
+    this.settings.uiRev = DEFAULTS.uiRev;
     this.history = readJson(this.historyFile, null) || { points: [], dayBase: null, posHist: {}, last: null };
     if (!Array.isArray(this.history.points)) this.history.points = [];
     if (!this.history.posHist) this.history.posHist = {};
@@ -83,9 +152,7 @@ class Store {
   get(k) { return this.settings[k]; }
   all() { return { ...this.settings }; }
   set(patch) {
-    for (const [k, v] of Object.entries(patch || {})) {
-      if (k in DEFAULTS) this.settings[k] = v;
-    }
+    Object.assign(this.settings, clean(patch));
     atomicWrite(this.settingsFile, JSON.stringify(this.settings, null, 2));
     return this.all();
   }
@@ -149,4 +216,4 @@ function compact(h) {
   h.points = out;
 }
 
-module.exports = { Store, DEFAULTS };
+module.exports = { Store, DEFAULTS, clean };

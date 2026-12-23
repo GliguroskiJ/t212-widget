@@ -5,9 +5,12 @@
 //   shares_i(t) = shares now − fills after t          cash(t) = cash now − cash movements after t
 //   NAV(t)      = cash(t) + Σ shares_i(t) × price_i(t) × fx_i
 // Prices are daily closes (Yahoo Finance); fx_i is the account-currency value of one price unit,
-// taken from today's position (or from the fills of positions already sold). FX moves over time
-// and stock splits are not modelled, so older points are estimates (they are flagged as such).
+// taken from today's position (or from the fills of positions already sold). FX moves over time are
+// not modelled, so older points are estimates (they are flagged as such). Splits are (see splits.js).
 // P/L(t) = NAV(t) − net deposits(t), shifted so that today's value matches Trading 212's P/L.
+
+const { adjustOrders } = require('./splits');
+const { pool } = require('./net');
 
 const DAY = 86400e3;
 const snap = r => [1, 100, 0.01].reduce((best, k) => (Math.abs(Math.log(r / k)) < Math.abs(Math.log(r / best)) ? k : best), 1);
@@ -26,10 +29,18 @@ function priceAt(pts, t, idx) {
  * @param {Array} a.positions     raw positions from /equity/positions
  * @param {object} a.summary      raw account summary
  * @param {Function} a.prices     async (ticker, isin, refPrice, from) → [[t, close]] ascending or null
+ * @param {Function} a.splits     async (ticker, isin, refPrice) → [[t, ratio]] (optional)
  * @param {number} a.until        rebuild points strictly before this time
  * @returns {Promise<Array<[number, number, number, 1]>>}
  */
-async function rebuild({ orders, transactions, dividends, positions, summary, prices, until, now = Date.now() }) {
+async function rebuild({ orders, transactions, dividends, positions, summary, prices, splits, until, now = Date.now() }) {
+  if (splits) {
+    const by = {}, qty = {};
+    for (const p of positions) if (p.instrument && p.instrument.ticker) qty[p.instrument.ticker] = p.quantity || 0;
+    const seen = [...new Map(orders.filter(o => o.fillType === 'TRADE').map(o => [o.ticker, o])).values()];
+    await pool(seen, 3, async o => { try { by[o.ticker] = await splits(o.ticker, o.isin, null); } catch {} });
+    orders = adjustOrders(orders, by, qty);
+  }
   const fills = orders.filter(o => o.fillType === 'TRADE' && o.qty > 0 && o.time && o.price > 0)
     .map(o => ({ t: o.time, tk: o.ticker, isin: o.isin, q: o.side === 'SELL' ? -o.qty : o.qty, val: Math.abs(o.value || 0), px: o.price }));
   const cash = [];
@@ -65,7 +76,7 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
   // per instrument: fx (account ccy per price unit) and daily closes in Trading 212's price unit
   const tickers = [...new Set([...fills.map(f => f.tk), ...Object.keys(held)])];
   const inst = {};
-  for (const tk of tickers) {
+  await pool(tickers, 3, async tk => {
     const fs = fills.filter(f => f.tk === tk).sort((a, b) => a.t - b.t);
     const h = held[tk];
     let fx = null;
@@ -86,7 +97,7 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
     // fallback prices: the last fill price (step line) — keeps sold positions roughly right
     const steps = fs.map(f => [f.t, f.px]);
     inst[tk] = { fx, pts, steps, qNow: h ? h.q : 0, fills: fs, idx: { i: 0 }, sidx: { i: 0 } };
-  }
+  });
 
   // daily sample times (end of each day), oldest first
   const times = [];

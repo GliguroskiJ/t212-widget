@@ -3,13 +3,18 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, screen, shell, safeStorage, nat
 const fs = require('fs');
 const path = require('path');
 const { Store } = require('./store');
-const { Poller } = require('./t212');
+const { Poller, rangeStart, shortTicker, localDate } = require('./t212');
 const { Library } = require('./library');
 const { Notifier } = require('./notify');
 const { News } = require('./news');
 const { IndexMap, PortfolioMap, HEATMAPS, t212Map } = require('./indices');
 const { Updater, installWindows, installMac, macBundle, macCanReplace } = require('./updater');
 const autostart = require('./autostart');
+const { timedFetch, pool } = require('./net');
+const { analyse } = require('./perf');
+const { forecast, exposure } = require('./insight');
+const { adjustOrders } = require('./splits');
+const { BENCHMARKS } = require('./benchmarks');
 
 const SIZES = {
   small: { w: 300, h: 304 },
@@ -181,7 +186,7 @@ function updateTrayTitle() {
   const d = lastState && lastState.data;
   if (!d || mode === 'none') { tray.setTitle(''); return; }
   const arrow = d.dayAbs >= 0 ? '▲' : '▼';
-  const txt = mode === 'change'
+  const txt = mode === 'change' || store.get('privacy')
     ? `${arrow} ${fmtNum(Math.abs(d.dayPct), 2)} %`
     : `${fmtNum(d.value, 0)} ${d.currency}  ${arrow}${fmtNum(Math.abs(d.dayPct), 2)}%`;
   tray.setTitle(' ' + txt, { fontType: 'monospacedDigit' });
@@ -214,7 +219,7 @@ function openApp(route) {
   const b = boundsOk(saved) ? saved : { width: w, height: h, x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2) };
   appWin = new BrowserWindow({
     ...b, minWidth: APP_MIN_W, minHeight: APP_MIN_H,
-    show: false, backgroundColor: '#12131b', title: 'T212 Widget', icon: ICON,
+    show: false, backgroundColor: '#0c0d10', title: 'T212 Widget', icon: ICON,
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 25 } } : { frame: false }),
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
@@ -270,13 +275,14 @@ function applySettings(patch) {
   }
   if ('size' in patch) applyWidgetSize();
   if ('popoverSize' in patch) applyPopoverSize();
-  if ('menuBarText' in patch || 'numberFormat' in patch) updateTrayTitle();
+  if ('menuBarText' in patch || 'numberFormat' in patch || 'privacy' in patch) updateTrayTitle();
+  if ('notes' in patch && notifier) notifier.checkNotes(next.notes);
   if (IS_MAC && 'macMode' in patch) {
     if (next.macMode === 'menubar') { if (widget) widget.hide(); }
     else { if (!next.showWidget) store.set({ showWidget: true }); if (!widget) createWidget(); else widget.showInactive(); }
   }
   if ('showWidget' in patch && patch.showWidget !== prev.showWidget) { next.showWidget ? showWidget() : hideWidget(); }
-  if ('env' in patch && patch.env !== prev.env) { poller.resetForNewAccount(); poller.cycle(); }
+  if ('env' in patch && next.env !== prev.env) { poller.resetForNewAccount(); lib.reset(); poller.cycle(); }
   if ('refreshSeconds' in patch || 'pauseWhenClosed' in patch || 'displayCurrency' in patch) poller.refreshNow();
   broadcast('settings', next);
   if ('range' in patch || 'displayCurrency' in patch) poller.emitState();
@@ -316,6 +322,8 @@ const TRAY_CS = {
   'results': 'výsledky', 'ex-dividend day': 'ex-dividendový den', 'dividend payout': 'výplata dividendy',
   '{s}: {e} today': '{s}: dnes {e}', '{s}: {e} tomorrow': '{s}: zítra {e}', 'estimate': 'odhad',
   '{n} new news stories': '{n} nových zpráv', '{n} price alerts': '{n} cenových alertů', '{n} calendar events': '{n} událostí v kalendáři',
+  '{s}: your reminder': '{s}: tvoje připomínka', 'Your week: {p} %': 'Tvůj týden: {p} %', 'Hide amounts': 'Skrýt částky',
+  '{n} weekly summaries': '{n} týdenních souhrnů',
   'T212 Widget is working': 'T212 Widget funguje', 'This is how alerts, news and events will look.': 'Takhle budou vypadat alerty, zprávy a události.'
 };
 const tr = s => ((store && store.get('language')) !== 'en' && TRAY_CS[s]) || s;
@@ -330,6 +338,7 @@ function rebuildTrayMenu() {
       : [{ label: s.showWidget ? tr('Hide widget') : tr('Show widget'), click: () => (s.showWidget ? hideWidget() : showWidget()) }]),
     { label: tr('Refresh now'), click: () => poller.refreshNow() },
     { type: 'separator' },
+    { label: tr('Hide amounts'), type: 'checkbox', checked: !!s.privacy, click: m => applySettings({ privacy: m.checked }) },
     { label: tr('Size'), submenu: [sizeItem('small', tr('Small  1×1')), sizeItem('medium', tr('Medium  2×1')), sizeItem('large', tr('Large  2×2')), sizeItem('rail', tr('Rail'))] },
     { label: tr('Always on top'), type: 'checkbox', checked: !!s.alwaysOnTop, click: m => applySettings({ alwaysOnTop: m.checked }) },
     { label: tr('Lock position'), type: 'checkbox', checked: !!s.lockPosition, click: m => applySettings({ lockPosition: m.checked }) },
@@ -618,7 +627,6 @@ function heatSvc(id) {
 }
 // held positions with their value in the account currency (+ the instrument type: ETFs group without Yahoo)
 function heatPositions() {
-  const { shortTicker } = require('./t212');
   const idx = lib.instrumentIndex() || {};
   return ((poller && poller.raw && poller.raw.positions) || []).map(p => {
     const ins = p.instrument || {}, tk = ins.ticker;
@@ -647,6 +655,63 @@ async function heatmap(a, force) {
   }
   return heatOut(await heatSvc(id).get({ force }));
 }
+// ── analysis pages ───────────────────────────────────────────
+const accountCurrency = () => (poller.raw && poller.raw.summary && poller.raw.summary.currency) || 'CZK';
+// trades in today's shares: splits matter for lots, so they are looked up for everything ever sold or held
+async function taxOf(year) {
+  const raw = poller.raw || {};
+  const held = {}, by = {};
+  for (const p of raw.positions || []) if (p.instrument) held[p.instrument.ticker] = p.quantity || 0;
+  const traded = [...new Map(lib.data.orders.filter(o => o.fillType === 'TRADE').map(o => [o.ticker, o])).values()];
+  const old = Date.now() - 30 * 86400e3;
+  await pool(traded.filter(o => lib.data.orders.some(x => x.ticker === o.ticker && x.time < old)), 4, async o => { try { by[o.ticker] = await lib.splits(o.ticker, o.isin, null); } catch {} });
+  return require('./tax').compute({ orders: adjustOrders(lib.data.orders, by, held), dividends: lib.data.dividends, transactions: lib.data.transactions,
+    positions: raw.positions || [], year, currency: accountCurrency() });
+}
+async function analysis(range, bench) {
+  const sum = poller.raw && poller.raw.summary;
+  if (!sum) return null;
+  const h = store.history, now = Date.now(), cur = accountCurrency();
+  const from = rangeStart(range, now);
+  const points = [...h.points, [now, sum.totalValue || 0, ((sum.investments || {}).unrealizedProfitLoss || 0) + ((sum.investments || {}).realizedProfitLoss || 0)]];
+  const income = lib.data.dividends.map(d => [d.time, d.amount || 0])
+    .concat(lib.data.transactions.filter(x => x.type === 'INTEREST_ON_FREE_CASH' || x.type === 'LENDING_INTEREST').map(x => [x.time, x.amount || 0])).filter(x => x[0]).sort((a, b) => a[0] - b[0]);
+  const nd = lib.netDeposits();
+  // deposits over the whole life of the account; for a shorter range the money there at its start counts as one deposit
+  let flows = null;
+  if (nd.complete) {
+    let prev = 0;
+    flows = nd.pts.map(([t, c]) => { const d = c - prev; prev = c; return [t, d]; });
+    if (from) { const base = points.filter(p => p[0] <= from).pop() || points[0]; flows = [[base[0], base[1]], ...flows.filter(f => f[0] > base[0])]; }
+  }
+  const b = BENCHMARKS[bench];
+  let px = null, benchError = null;
+  try { px = await lib.benchmark(b.sym, b.cur, cur, points[0][0] - 10 * 86400e3); } catch (e) { benchError = String((e && e.message) || e); }
+  const r = analyse({ points, from, income, flows, bench: px, value: sum.totalValue || 0, now });
+  return r && { ...r, range, currency: cur, fx: poller.fxRate(), benchmark: { key: bench, name: b.name, error: px ? null : benchError || 'no data' } };
+}
+function forecastOf() {
+  const { WHT, countryOf } = require('./tax');
+  const pos = ((poller.raw && poller.raw.positions) || []).filter(p => p.instrument).map(p => ({ ticker: p.instrument.ticker, sym: shortTicker(p.instrument.ticker), name: p.instrument.name || '', isin: p.instrument.isin,
+    qty: p.quantity || 0, value: (p.walletImpact && p.walletImpact.currentValue) || 0 }));
+  const yields = {};
+  for (const [tk, c] of Object.entries(lib.calData().by)) if (c.stats && c.stats.divYield > 0) yields[tk] = { yield: c.stats.divYield, next: c.divDate || null };
+  return { ...forecast({ dividends: lib.data.dividends, positions: pos, yields, wht: p => WHT[countryOf(p.isin, p.ticker)] ?? 0.15 }), complete: !!lib.data.complete.dividends, currency: accountCurrency(), fx: poller.fxRate() };
+}
+async function exposureOf() {
+  const pos = heatPositions().filter(p => p.value > 0);
+  const pr = await lib.profiles(pos);
+  return { ...exposure({ positions: pos.map(p => ({ ...p, y: pr.syms[p.ticker], fund: String(p.type || '').toUpperCase() === 'ETF' })), profiles: pr.by }), error: pr.error, fx: poller.fxRate(), currency: accountCurrency() };
+}
+// "Save as…" for files the app makes itself
+async function saveFile(name, filters, data) {
+  const r = await dialog.showSaveDialog(appWin, { defaultPath: path.join(app.getPath('downloads'), name), filters });
+  if (r.canceled || !r.filePath) return { saved: false };
+  fs.writeFileSync(r.filePath, data);
+  shell.showItemInFolder(r.filePath);
+  return { saved: true };
+}
+
 const LIB = {
   status: () => lib.statusPayload(),
   series: a => poller.seriesFor(RANGES.includes(a.range) ? a.range : '1M'),
@@ -658,13 +723,21 @@ const LIB = {
     return lib.calendar(pos);
   },
   keyStats: a => lib.stats4(str(a.ticker)),
-  tax: a => {
-    const raw = poller.raw || {};
+  tax: a => taxOf(Number(a.year) || new Date().getFullYear()),
+  taxCsv: async a => {
     const y = Number(a.year) || new Date().getFullYear();
-    return require('./tax').compute({ orders: lib.data.orders, dividends: lib.data.dividends, transactions: lib.data.transactions,
-      positions: raw.positions || [], year: y, currency: (raw.summary && raw.summary.currency) || 'CZK' });
+    return saveFile(`dane-${y}.csv`, [{ name: 'CSV', extensions: ['csv'] }], require('./tax').toCsv(await taxOf(y)));
   },
-  notifications: a => notifier.list({ kind: ['news', 'alert', 'event'].includes(a.kind) ? a.kind : null }),
+  benchmarks: () => Object.entries(BENCHMARKS).map(([k, b]) => ({ key: k, name: b.name })),
+  analysis: a => analysis(RANGES.includes(a.range) ? a.range : 'ALL', BENCHMARKS[a.bench] ? a.bench : 'world'),
+  forecast: () => forecastOf(),
+  exposure: () => exposureOf(),
+  savePng: a => {
+    const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(a.data || ''));
+    if (!m || m[1].length > 12e6) throw new Error('Bad picture');
+    return saveFile(`portfolio-${localDate(Date.now())}.png`, [{ name: 'PNG', extensions: ['png'] }], Buffer.from(m[1], 'base64'));
+  },
+  notifications: a => notifier.list({ kind: ['news', 'alert', 'event', 'note', 'week'].includes(a.kind) ? a.kind : null }),
   notifRead: a => notifier.markRead(a.ids === 'all' ? 'all' : (Array.isArray(a.ids) ? a.ids.slice(0, 500).map(x => str(x, 200)) : [])),
   notifRemove: a => notifier.remove(str(a.id, 200)),
   notifClear: () => notifier.clear(),
@@ -713,6 +786,14 @@ const LIB = {
 };
 
 // holdings + watchlist (news and alerts cover both)
+// the week in one line, for Saturday's summary
+function weekSummary() {
+  const s = poller.seriesFor('1W');
+  if (!s || !s.period || !poller.raw.positions.length) return null;
+  const moves = poller.raw.positions.map(p => { const h = store.history.posWeek && store.history.posWeek[p.instrument && p.instrument.ticker]; return h ? { sym: shortTicker(p.instrument.ticker), pct: (p.currentPrice / h - 1) * 100 } : null; }).filter(Boolean).sort((a, b) => b.pct - a.pct);
+  return { abs: s.period.abs, pct: s.period.pct, currency: poller.payload().data.currency, best: moves[0] || null, worst: moves.length > 1 ? moves[moves.length - 1] : null };
+}
+
 // ── system notifications (Windows toast / macOS Notification Center) ──
 const liveNotes = new Set();   // keep references, otherwise a click on an old toast is lost (GC)
 function numFmt(v, d) {
@@ -736,6 +817,13 @@ function noteText(x) {
     return { title: trv(up ? '{s} is up {p} % today' : '{s} is down {p} % today', { s: x.sym, p: numFmt(Math.abs(x.pct), 2) }),
       body: (x.name ? x.name + ' · ' : '') + trv('your alert ±{a} %', { a: numFmt(x.threshold, 1) }) + (x.price ? ' · ' + numFmt(x.price, 2) + ' ' + (x.currency || '') : '') };
   }
+  if (x.type === 'note') return { title: trv('{s}: your reminder', { s: x.sym }), body: x.text || x.name || '' };
+  if (x.type === 'week') {
+    const hide = store.get('privacy');
+    const mv = m => `${m.sym} ${m.pct >= 0 ? '+' : '−'}${numFmt(Math.abs(m.pct), 1)} %`;
+    return { title: trv('Your week: {p} %', { p: (x.pct >= 0 ? '+' : '−') + numFmt(Math.abs(x.pct), 2) }),
+      body: [hide ? '' : (x.abs >= 0 ? '+' : '−') + numFmt(Math.abs(x.abs), 0) + ' ' + x.currency, x.best ? mv(x.best) : '', x.worst ? mv(x.worst) : ''].filter(Boolean).join(' · ') };
+  }
   const ev = tr({ earnings: 'results', exdiv: 'ex-dividend day', divpay: 'dividend payout' }[x.event] || x.event);
   return { title: trv(x.when === 'today' ? '{s}: {e} today' : '{s}: {e} tomorrow', { s: x.sym, e: ev }) + (x.estimate ? ' (' + tr('estimate') + ')' : ''), body: x.name || '' };
 }
@@ -756,18 +844,18 @@ function osNotify(items) {
   // the app window in front shows its own banners
   if (appWin && !appWin.isDestroyed() && appWin.isVisible() && appWin.isFocused()) return;
   const list = items.filter(x => !x.read && on[x.type] !== false && Date.now() - (x.time || 0) < 2 * 86400e3);
-  for (const type of ['alert', 'event', 'news']) {
+  for (const type of ['alert', 'note', 'week', 'event', 'news']) {
     const g = list.filter(x => x.type === type);
     if (!g.length) continue;
     // a burst (first start, many companies) → one summary instead of a pile of toasts
-    if (g.length > 3) {
+    if (g.length > 3 && type !== 'note') {
       const key = { news: '{n} new news stories', alert: '{n} price alerts', event: '{n} calendar events' }[type];
       showNote(trv(key, { n: g.length }), [...new Set(g.map(x => x.sym))].slice(0, 8).join(', '), type === 'news' ? 'news' : 'notifications');
       continue;
     }
     for (const x of g) {
       const tx = noteText(x);
-      const route = type === 'news' ? 'news/' + (x.newsId || '') : 'instrument/' + x.ticker;
+      const route = type === 'news' ? 'news/' + (x.newsId || '') : type === 'week' ? 'performance' : 'instrument/' + x.ticker;
       showNote(tx.title, tx.body, route, () => notifier.markRead([x.id]));
     }
   }
@@ -804,21 +892,19 @@ function watchedPositions() {
   return held.concat(extra);
 }
 function heldPositions() {
-  const { shortTicker } = require('./t212');
   return ((poller && poller.raw && poller.raw.positions) || []).map(p => ({ ticker: p.instrument && p.instrument.ticker, isin: p.instrument && p.instrument.isin,
     price: p.currentPrice, avg: p.averagePricePaid, avgCur: (p.instrument && p.instrument.currency) || '',   // avg in instrument currency (alerts vs. purchase price)
     sym: shortTicker(p.instrument && p.instrument.ticker), name: (p.instrument && p.instrument.name) || '', held: true })).filter(p => p.ticker);
 }
 
-const isoDay = ts => new Date(ts).toISOString().slice(0, 10);
 async function downloadExport(id) {
   const l = lib.exportLink(id);
   if (!l) return { error: { code: 0, message: 'This report has no download link (yet).' } };
-  const name = `trading212-${l.row.from ? isoDay(l.row.from) : 'from'}_${l.row.to ? isoDay(l.row.to) : 'to'}.csv`;
+  const name = `trading212-${l.row.from ? localDate(l.row.from) : 'from'}_${l.row.to ? localDate(l.row.to) : 'to'}.csv`;
   const r = await dialog.showSaveDialog(appWin, { defaultPath: path.join(app.getPath('downloads'), name), filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled || !r.filePath) return { saved: false };
   // the link is a pre-signed file URL: fetched without the API key
-  const res = await net.fetch(l.url);
+  const res = await timedFetch((u, o) => net.fetch(u, o), 120e3)(l.url);
   if (!res.ok) return { error: { code: res.status, message: 'Download failed (HTTP ' + res.status + ')' } };
   fs.writeFileSync(r.filePath, Buffer.from(await res.arrayBuffer()));
   shell.showItemInFolder(r.filePath);
@@ -867,6 +953,8 @@ app.whenReady().then(() => {
     // alerts can exist for instruments that are neither held nor watched (set on a yf: page) → always checked
     notifier.checkAlerts(pos).catch(() => {});
     newsTick().catch(() => {});
+    notifier.checkNotes(store.get('notes'));
+    notifier.checkWeek(weekSummary);
     if (!pos.length) return;
     // instruments added to the watchlist get their calendar right away (not only on the 12 h refresh)
     const cal = lib.calData();
