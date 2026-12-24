@@ -16,6 +16,7 @@ assert.deepEqual(weekday(holidays('DE', 2026)), ['2026-01-01', '2026-04-03', '20
 assert.deepEqual(weekday(holidays('CH', 2027)), ['2027-01-01', '2027-03-26', '2027-03-29', '2027-05-06', '2027-05-17', '2027-12-24', '2027-12-31']);
 // London: Boxing Day on a Saturday moves to Monday
 assert.ok(holidays('GB', 2026).includes('2026-12-28'));
+assert.deepEqual(earlyCloses('DE', 2026), ['2026-12-30']); assert.deepEqual(earlyCloses('DE', 2028), ['2028-12-29']);
 assert.deepEqual(earlyCloses('GB', 2026), ['2026-12-24', '2026-12-31']);
 
 // status

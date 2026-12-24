@@ -16,7 +16,7 @@ const DEFAULTS = {
   tint: 0,                     // 0–1: how much the accent colour tints the background type
   motion: 'full',              // 'full' | 'subtle' | 'off'
   opacity: 1,                  // 0.5 – 1
-  numberFormat: 'en',          // 'en' (1,234.56) | 'cs' (1 234,56)
+  numberFormat: 'cs',          // 'en' (1,234.56) | 'cs' (1 234,56)
   refreshSeconds: 30,
   displayCurrency: 'account',  // 'account' | 'CZK' | 'EUR' | 'USD' | 'GBP'
   pauseWhenClosed: true,

@@ -50,7 +50,7 @@ export function CalendarPage({ m }) {
           })}
         </div>
       </Card>
-      <Card style="grid-column:span 4" title={selList ? dfmt(selList[0] ? selList[0].time : Date.now()) : t('Upcoming')}
+      <Card style="grid-column:span 4" title={selList ? dfmt(selList[0] ? selList[0].time : cells.find(d => dayKey(d) === sel) || Date.now()) : t('Upcoming')}
         right={selList ? <button type="button" class="link" onClick={() => setSel(null)}>{t('Upcoming')}<i class="ph ph-caret-right"></i></button> : (data.running ? <Spinner size={12} /> : <button class="tb" title={t('Refresh')} onClick={() => api.lib('calendar', { refresh: true }).then(() => res.reload())}><i class="ph ph-arrow-clockwise"></i></button>)}>
         {(selList || upcoming).length ? (selList || upcoming).map(e => {
           const [l, ic, c] = E[e.type];
@@ -65,7 +65,7 @@ export function CalendarPage({ m }) {
               {e.type === 'paid' && <span class="num" style={`color:${UP}`}>+{m.fmt.m((e.amount || 0) * fx, 2)} {m.cur}</span>}
             </div>
           );
-        }) : <Empty icon="ph-calendar-dots" title={res.loading || data.running ? t('Collecting dates…') : t('Nothing coming up')}
+        }) : <Empty icon="ph-calendar-dots" title={res.loading || data.running ? t('Collecting dates…') : selList ? t('Nothing on this day') : t('Nothing coming up')}
           text={data.error ? t('Yahoo Finance didn’t answer ({e}). Trying again later.', { e: data.error }) : t('Results and dividend dates of your holdings, collected from Yahoo Finance twice a day. ETFs usually have none.')} />}
         {data.at && <span class="t2" style="margin-top:10px">{t('Updated {x}', { x: agoStr(data.at, Date.now()) })}</span>}
       </Card>

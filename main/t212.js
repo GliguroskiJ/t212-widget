@@ -89,7 +89,7 @@ function downsample(arr, max) {
   return out;
 }
 
-const FULL_V = 2;      // version of the full-history rebuild: a newer one replaces the old estimates once
+const FULL_V = 3;      // version of the full-history rebuild: a newer one replaces the old estimates once
 
 class Poller extends EventEmitter {
   constructor({ store, fetchImpl }) {

@@ -451,14 +451,16 @@ export function GrowBar({ color, w, dur = 1.2 }) {
   return <div style={`height:100%;background:${color};width:${on ? w : '0%'};transition:width ${dur}s cubic-bezier(.3,1,.3,1)`}></div>;
 }
 
+// labels fit the time really covered: a new account has only days of history behind "1Y"
 export function axisLabels(series, range) {
   if (!series || series.length < 2) return ['', '', '', t('now')];
   const t0 = series[0][0], t1 = series[series.length - 1][0];
+  const days = (t1 - t0) / 86400e3;
   const f = t => {
     const d = new Date(t);
-    if (range === '1D') return hhmm(t);
-    if (range === '1W') return d.toLocaleDateString(locale(), { weekday: 'short' });
-    if (range === '1M' || range === '6M' || range === 'YTD') return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+    if (range === '1D' || days < 1.5) return hhmm(t);
+    if (range === '1W' || days < 6) return d.toLocaleDateString(locale(), { weekday: 'short' });
+    if (range === '1M' || range === '6M' || range === 'YTD' || days < 100) return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
     return d.toLocaleDateString(locale(), { month: 'short', year: '2-digit' });
   };
   return [f(t0), f(t0 + (t1 - t0) / 3), f(t0 + (2 * (t1 - t0)) / 3), t('now')];

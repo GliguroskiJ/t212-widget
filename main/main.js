@@ -11,7 +11,7 @@ const { IndexMap, PortfolioMap, HEATMAPS, t212Map } = require('./indices');
 const { Updater, installWindows, installMac, macBundle, macCanReplace } = require('./updater');
 const autostart = require('./autostart');
 const { timedFetch, pool } = require('./net');
-const { analyse } = require('./perf');
+const { analyse, incomeOf } = require('./perf');
 const { forecast, exposure } = require('./insight');
 const { adjustOrders } = require('./splits');
 const { BENCHMARKS } = require('./benchmarks');
@@ -245,6 +245,9 @@ function openApp(route) {
 function openSettings(tab) { openApp('settings/' + (tab || 'account')); }
 
 // ── settings side effects ────────────────────────────────────
+// 'dark' here would also force prefers-color-scheme in our windows, and the theme "Like the system" would never see a light system
+function followTheme() { nativeTheme.themeSource = { system: 'system', daylight: 'light' }[store.get('theme')] || 'dark'; }
+
 function applySettings(patch) {
   // sidebar lists come from the renderer: keep them short arrays of short strings
   for (const k of ['navOrder', 'navHidden']) {
@@ -268,6 +271,7 @@ function applySettings(patch) {
     if (added) { clearTimeout(applySettings.newsT); applySettings.newsT = setTimeout(() => newsTick(true).catch(() => {}), 1500); }
     else lib.emitChange('news');
   }
+  if ('theme' in patch) followTheme();
   if ('startWithWindows' in patch) applyAutostart(next.startWithWindows);
   if (widget && !widget.isDestroyed()) {
     if ('alwaysOnTop' in patch) widget.setAlwaysOnTop(!!next.alwaysOnTop, 'floating');
@@ -660,11 +664,11 @@ const accountCurrency = () => (poller.raw && poller.raw.summary && poller.raw.su
 // trades in today's shares: splits matter for lots, so they are looked up for everything ever sold or held
 async function taxOf(year) {
   const raw = poller.raw || {};
-  const held = {}, by = {};
-  for (const p of raw.positions || []) if (p.instrument) held[p.instrument.ticker] = p.quantity || 0;
+  const held = {}, px = {}, by = {};
+  for (const p of raw.positions || []) if (p.instrument) { held[p.instrument.ticker] = p.quantity || 0; px[p.instrument.ticker] = p.currentPrice; }
   const traded = [...new Map(lib.data.orders.filter(o => o.fillType === 'TRADE').map(o => [o.ticker, o])).values()];
   const old = Date.now() - 30 * 86400e3;
-  await pool(traded.filter(o => lib.data.orders.some(x => x.ticker === o.ticker && x.time < old)), 4, async o => { try { by[o.ticker] = await lib.splits(o.ticker, o.isin, null); } catch {} });
+  await pool(traded.filter(o => lib.data.orders.some(x => x.ticker === o.ticker && x.time < old)), 4, async o => { try { by[o.ticker] = await lib.splits(o.ticker, o.isin, px[o.ticker] || null); } catch {} });
   return require('./tax').compute({ orders: adjustOrders(lib.data.orders, by, held), dividends: lib.data.dividends, transactions: lib.data.transactions,
     positions: raw.positions || [], year, currency: accountCurrency() });
 }
@@ -674,8 +678,7 @@ async function analysis(range, bench) {
   const h = store.history, now = Date.now(), cur = accountCurrency();
   const from = rangeStart(range, now);
   const points = [...h.points, [now, sum.totalValue || 0, ((sum.investments || {}).unrealizedProfitLoss || 0) + ((sum.investments || {}).realizedProfitLoss || 0)]];
-  const income = lib.data.dividends.map(d => [d.time, d.amount || 0])
-    .concat(lib.data.transactions.filter(x => x.type === 'INTEREST_ON_FREE_CASH' || x.type === 'LENDING_INTEREST').map(x => [x.time, x.amount || 0])).filter(x => x[0]).sort((a, b) => a[0] - b[0]);
+  const income = incomeOf(lib.data.dividends, lib.data.transactions);
   const nd = lib.netDeposits();
   // deposits over the whole life of the account; for a shorter range the money there at its start counts as one deposit
   let flows = null;
@@ -693,7 +696,7 @@ async function analysis(range, bench) {
 function forecastOf() {
   const { WHT, countryOf } = require('./tax');
   const pos = ((poller.raw && poller.raw.positions) || []).filter(p => p.instrument).map(p => ({ ticker: p.instrument.ticker, sym: shortTicker(p.instrument.ticker), name: p.instrument.name || '', isin: p.instrument.isin,
-    qty: p.quantity || 0, value: (p.walletImpact && p.walletImpact.currentValue) || 0 }));
+    qty: p.quantity || 0, value: (p.walletImpact && p.walletImpact.currentValue) || 0, opened: p.createdAt ? Date.parse(p.createdAt) : null }));
   const yields = {};
   for (const [tk, c] of Object.entries(lib.calData().by)) if (c.stats && c.stats.divYield > 0) yields[tk] = { yield: c.stats.divYield, next: c.divDate || null };
   return { ...forecast({ dividends: lib.data.dividends, positions: pos, yields, wht: p => WHT[countryOf(p.isin, p.ticker)] ?? 0.15 }), complete: !!lib.data.complete.dividends, currency: accountCurrency(), fx: poller.fxRate() };
@@ -855,7 +858,7 @@ function osNotify(items) {
     }
     for (const x of g) {
       const tx = noteText(x);
-      const route = type === 'news' ? 'news/' + (x.newsId || '') : type === 'week' ? 'performance' : 'instrument/' + x.ticker;
+      const route = type === 'news' ? 'news/' + (x.newsId || '') : type === 'week' ? 'analysis/performance' : 'instrument/' + x.ticker;
       showNote(tx.title, tx.body, route, () => notifier.markRead([x.id]));
     }
   }
@@ -932,9 +935,9 @@ app.on('window-all-closed', e => { /* keep running in tray */ });
 app.on('before-quit', () => { quitting = true; try { store.saveHistory(); } catch {} try { lib && lib.save(); } catch {} });
 
 app.whenReady().then(() => {
-  nativeTheme.themeSource = 'dark';
   if (IS_MAC && app.dock) app.dock.hide();          // menu-bar app: no Dock icon
   store = new Store(app.getPath('userData'), safeStorage);
+  followTheme();
   poller = new Poller({ store, fetchImpl: (u, o) => net.fetch(u, o) });
   lib = new Library({ store, fetchImpl: (u, o) => net.fetch(u, o) });
   poller.useLibrary(lib);

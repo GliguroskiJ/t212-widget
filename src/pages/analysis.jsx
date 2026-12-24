@@ -78,7 +78,7 @@ function Performance({ m }) {
       </section>
       <div class="kpis" style="grid-column:1/-1">
         <Kpi label={t('Your return')} value={pct(R.total)} color={sign(R.total)} sub={R.yearly == null ? t('without the effect of deposits') : t('{x} a year', { x: pct(R.yearly) })} />
-        <Kpi label={t('Return on your money')} value={R.irr == null ? '—' : pct(R.irr)} color={R.irr == null ? undefined : sign(R.irr)} sub={t('a year, by deposit dates')} title={t('Money-weighted return (IRR): depends on when you deposited. Needs the full deposit history.')} />
+        <Kpi label={t('Return on your money')} value={R.money ? pct(R.money.r) : '—'} color={R.money ? sign(R.money.r) : undefined} sub={R.money && !R.money.yearly ? t('for this period, by deposit dates') : t('a year, by deposit dates')} title={t('Money-weighted return (IRR): depends on when you deposited. Needs the full deposit history.')} />
         <Kpi label={t('Deepest fall')} value={pct(R.drawdown.pct)} sub={R.drawdown.to ? t('low on {d}', { d: dfmt(R.drawdown.to) }) : t('no fall yet')} title={B ? name + ' ' + pct(B.drawdown) : ''} />
         <Kpi label={t('From the peak now')} value={pct(R.drawdown.now)} sub={R.drawdown.now > -0.05 ? t('at the top') : t('to get back: {x}', { x: pct((1 / (1 + R.drawdown.now / 100) - 1) * 100) })} />
         <Kpi label={t('Best month')} value={R.best ? pct(R.best.r) : '—'} sub={R.best ? monthName(R.best) : ''} />
@@ -215,7 +215,7 @@ function Forecast({ m }) {
             <span class="num" style="width:96px;text-align:right">{money(p.amount)}</span></div>))}
       </Card>
       <div style="grid-column:1/-1;padding:4px 8px"><Note>
-        {t('An estimate, not a promise: payments of the last 12 months repeated for the shares you hold now. New holdings use the published yield.')}{X.complete ? '' : ' ' + t('Your dividend history is still downloading.')}</Note></div>
+        {t('An estimate, not a promise: payments of the last 12 months repeated for the shares you hold now. Holdings you have had for less than a year are topped up to a full year, those that haven’t paid yet use the published yield.')}{X.complete ? '' : ' ' + t('Your dividend history is still downloading.')}</Note></div>
     </div>
   );
 }
@@ -240,8 +240,9 @@ function Rebalance({ m }) {
         {any && <button type="button" class="link" onClick={() => only(() => null)}>{t('Clear')}</button>}</>}>
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px">
           <Seg label={t('How')} value={mode} onChange={setMode} options={[['buy', t('Only buy')], ['full', t('Buy and sell')]]} />
-          <label style="display:flex;align-items:center;gap:10px" class="t2">{t('New money to invest')}<NumberInput label={t('New money to invest')} value={cash} onChange={v => setCash(Math.max(0, Number(v) || 0))} min={0} step={1000} /> {m.cur}</label>
+          <label style="display:flex;align-items:center;gap:10px" class={'t2' + (settings.privacy ? ' hide-amt' : '')}>{t('New money to invest')}<NumberInput label={t('New money to invest')} value={cash} onChange={v => setCash(Math.max(0, Number(v) || 0))} min={0} step={1000} /> {m.cur}</label>
           <span style="flex:1"></span>
+          {!any && <span class="t2">{t('Give at least one holding a target to see what to buy.')}</span>}
           {any && <span class="t2" style={r.over ? `color:${DOWN}` : ''}>{r.over ? t('Targets add up to {x} %, they are scaled down to 100 %', { x: F(r.sum, 1) }) : t('{x} % assigned', { x: F(r.sum, 1) })}</span>}
         </div>
         <div class="lhead"><span class="sc">{t('Instrument')}</span><span style="width:120px;text-align:right">{t('Value')}</span><span style="width:70px;text-align:right">{t('Now')}</span>

@@ -16,6 +16,7 @@ and the update window in the app shows these lines (in the app's language).
 - Daně: přepočet jednotným kurzem u účtů mimo Kč, zohlednění splitů akcií a export pro Excel
 - Graf výkonnosti jde uložit jako obrázek jen s procenty
 - Přesnější výnosy při vkladech a výběrech, svátky a zkrácené dny burz, spolehlivější stahování při výpadku sítě
+- Nová instalace píše čísla česky (1 284 640,50); kdo aplikaci už má, tomu formát zůstane
 ### en
 - A completely new look of the app and the widget: new typeface, a large chart without boxes, a floating menu, the themes Studio, Daylight and Like the system; the background takes a hint of colour from how the day goes
 - New Analysis page: comparison with an index (MSCI World, S&P 500 and more), the deepest fall, the return on your money and what the index would have made of it
@@ -27,6 +28,7 @@ and the update window in the app shows these lines (in the app's language).
 - Taxes: yearly tax-office rate for accounts outside CZK, stock splits taken into account and an export for Excel
 - The performance chart can be saved as a picture with percentages only
 - More accurate returns around deposits and withdrawals, exchange holidays and short days, more reliable downloads when the network fails
+- A new installation writes numbers the Czech way (1 284 640,50); existing ones keep their format
 
 ## 1.11.1
 ### cs

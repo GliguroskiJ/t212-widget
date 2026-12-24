@@ -50,6 +50,8 @@ a{cursor:pointer}
 .thc,.txc{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;padding:4px 2px;background:transparent;cursor:pointer;border-radius:12px;transition:transform .2s ease}
 .thc:hover,.txc:hover{transform:translateY(-2px)}
 .ths{width:76px;height:48px;border-radius:14px;display:flex;align-items:flex-end;justify-content:flex-start;padding:6px 7px;box-sizing:border-box;transition:box-shadow .25s ease}
+.ths.both{position:relative}
+.ths.both i{position:absolute;inset:0;border-radius:inherit;clip-path:polygon(58% 0,100% 0,100% 100%,42% 100%)}
 .thc.on .ths{outline:2px solid var(--color-accent);outline-offset:2px}
 .txs{width:46px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:500 14px/1 var(--font);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.14)}
 .txc.on .txs{outline:2px solid var(--color-accent);outline-offset:2px}

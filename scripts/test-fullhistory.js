@@ -27,6 +27,12 @@ const positions = [{ instrument: { ticker: 'X_US_EQ' }, quantity: 8, currentPric
   assert.ok(Math.abs(d50[1] - 10 * px(d50[0]) * 2) < 25, 'mid value ' + d50[1] + ' vs ' + 10 * px(d50[0]) * 2);
   // P/L = NAV − deposits (Trading 212's P/L today 960 = 1960 − 1000, so no shift)
   assert.ok(Math.abs(d50[2] - (d50[1] - 1000)) < 1e-6, 'pl');
+  // dividends, interest and fees stay out of the P/L like in Trading 212's numbers, wherever they fall
+  const more = { ...summary, totalValue: summary.totalValue + 50 + 5 - 3 };
+  const inc = await rebuild({ orders, transactions: [...deposits, { type: 'INTEREST_ON_FREE_CASH', amount: 5, time: t0 + 40 * DAY }, { type: 'FEE', amount: 3, time: t0 + 60 * DAY }], dividends: [{ time: t0 + 30 * DAY, amount: 50 }],
+    positions, summary: more, until: now - DAY, now, prices: async () => pts });
+  out.forEach((p, i) => assert.ok(Math.abs(inc[i][2] - p[2]) < 1e-6, 'the same P/L with and without income, day ' + i));
+  assert.ok(Math.abs(inc[50][1] - out[50][1] - 55) < 1e-6 && Math.abs(inc[70][1] - out[70][1] - 52) < 1e-6, 'the value contains it');
   assert.equal(snap(98), 100); assert.equal(snap(0.011), 0.01); assert.equal(snap(1.1), 1);
   console.log('FULL HISTORY TESTS PASSED', { points: out.length, first: Math.round(out[0][1]), d50: Math.round(d50[1]) });
 })().catch(e => { console.error(e); process.exit(1); });

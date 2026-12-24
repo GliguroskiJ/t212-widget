@@ -67,13 +67,15 @@ export const Card = ({ title, right, children, style = '', pad = 20, cls = '' })
 export const More = ({ onClick, children }) => <button type="button" class="link" onClick={onClick}>{children}<i class="ph ph-caret-right"></i></button>;
 
 // one figure of a strip (.kpis)
+// a figure's note may take two lines: it breaks at the dot between two facts, never between a number and its unit
+const factLines = s => (typeof s !== 'string' ? s : s.replace(/(\d) (?=[A-Z]{3}\b|%)/g, '$1\u00a0').split(' · ').map((x, i, a) => <><span class="fact">{x}{i < a.length - 1 ? ' ·' : ''}</span>{' '}</>));
 export const Kpi = ({ label, value, sub, color, title, onClick }) => {
   const El = onClick ? 'button' : 'div';
   return (
     <El class="kpi" type={onClick ? 'button' : undefined} title={title || undefined} onClick={onClick}>
       <span class="kpi-l">{label}{onClick && <i class="ph ph-arrow-up-right"></i>}</span>
       <span class="kpi-v" style={color ? `color:${color}` : ''}>{value}</span>
-      {sub ? <span class="kpi-s" title={typeof sub === 'string' ? sub : undefined}>{sub}</span> : null}
+      {sub ? <span class="kpi-s" title={typeof sub === 'string' ? sub : undefined}>{factLines(sub)}</span> : null}
     </El>
   );
 };

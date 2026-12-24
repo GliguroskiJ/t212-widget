@@ -210,6 +210,15 @@ srv.listen(0, async () => {
   assert.equal(exI.external, true); assert.equal(exI.name, 'APPLE INC');
   assert.equal(await ly.resolveSymbol('yf:APC.DE'), 'APC.DE');
   assert.equal(await ly.resolveSymbol('yf:bad;x'), null);
+  // a symbol is remembered only when a price confirmed it; without one the currency has to match
+  const chartOf = (currency, price) => new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: price, currency }, timestamp: [1, 2], indicators: { quote: [{ close: [price, price] }] } }] } }), { headers: { 'content-type': 'application/json' } });
+  const ls = new Library({ store, limiter: fast(), dir: fs.mkdtempSync(path.join(os.tmpdir(), 't212sym-')), fetchImpl: async u => (/finance\/search/.test(u) ? new Response(JSON.stringify({ quotes: [{ symbol: 'OLD.L' }] }), { headers: { 'content-type': 'application/json' } }) : /OLD\.L/.test(u) ? chartOf('GBp', 200) : chartOf('USD', 10)) });
+  store.history.symbols = {};
+  ls.data.orders = [{ ticker: 'OLD_US_EQ', instrCur: 'GBX' }];
+  assert.equal(await ls.resolveSymbol('OLD_US_EQ', 'GB00', null), 'OLD.L', 'another currency is another instrument');
+  assert.deepEqual(store.history.symbols, {}, 'a guess is not saved');
+  assert.equal(await ls.resolveSymbol('OLD_US_EQ', 'GB00', 10), 'OLD', 'a real price wins over the guess');
+  assert.deepEqual(store.history.symbols, { OLD_US_EQ: 'OLD' });
   console.log('external search ok');
 
   // 9d) calendar via Yahoo quote summary (cookie + crumb), cached, then turned into events

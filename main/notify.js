@@ -248,4 +248,4 @@ class Notifier extends EventEmitter {
   }
 }
 
-module.exports = { Notifier, cleanRules, normAlert, avgInQuote, HYST };
+module.exports = { Notifier, cleanRules, normAlert, avgInQuote, curUnit, HYST };

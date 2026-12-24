@@ -46,6 +46,8 @@ function subst(days) {
   return days.map(d => { let x = d; while (x.getUTCDay() === 0 || x.getUTCDay() === 6 || used.has(key(x))) x = plus(x, 1); used.add(key(x)); return x; });
 }
 
+const lastWeekday = d => { while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = plus(d, -1); return d; };
+
 // → { closed: [Date], early: [[Date, closing minute]] } for one calendar year
 const RULES = {
   US: y => {
@@ -61,7 +63,7 @@ const RULES = {
     return { closed: [...subst([utc(y, 1, 1)]), plus(e, -2), plus(e, 1), nth(y, 5, 1, 1), nth(y, 5, 1, -1), nth(y, 8, 1, -1), ...subst([utc(y, 12, 25), utc(y, 12, 26)])],
       early: [[utc(y, 12, 24), 750], [utc(y, 12, 31), 750]] };
   },
-  DE: y => { const e = easter(y); return { closed: [utc(y, 1, 1), plus(e, -2), plus(e, 1), utc(y, 5, 1), utc(y, 12, 24), utc(y, 12, 25), utc(y, 12, 26), utc(y, 12, 31)], early: [] }; },
+  DE: y => { const e = easter(y); return { closed: [utc(y, 1, 1), plus(e, -2), plus(e, 1), utc(y, 5, 1), utc(y, 12, 24), utc(y, 12, 25), utc(y, 12, 26), utc(y, 12, 31)], early: [[lastWeekday(utc(y, 12, 30)), 840]] }; },      // the year's last session ends at 14:00
   EURONEXT: y => { const e = easter(y); return { closed: [utc(y, 1, 1), plus(e, -2), plus(e, 1), utc(y, 5, 1), utc(y, 12, 25), utc(y, 12, 26)], early: [[utc(y, 12, 24), 845], [utc(y, 12, 31), 845]] }; },
   CH: y => { const e = easter(y); return { closed: [utc(y, 1, 1), utc(y, 1, 2), plus(e, -2), plus(e, 1), utc(y, 5, 1), plus(e, 39), plus(e, 50), utc(y, 8, 1), utc(y, 12, 24), utc(y, 12, 25), utc(y, 12, 26), utc(y, 12, 31)], early: [] }; },
   AT: y => { const e = easter(y); return { closed: [utc(y, 1, 1), plus(e, -2), plus(e, 1), utc(y, 5, 1), utc(y, 12, 24), utc(y, 12, 25), utc(y, 12, 26), utc(y, 12, 31)], early: [] }; },

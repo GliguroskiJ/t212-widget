@@ -351,9 +351,19 @@ export function AppearanceTab({ s, set, nav }) {
           {Object.keys(THEMES).map(k => {
             const on = s.theme === k;
             const def = themeDef(k);
+            const pic = key => `url(${ditheredBg(key, s.accent, tintable ? s.tint || 0 : 0, 120, 72, 0, .45, { radius: 12, mood: { color: UP, level: .75 } })}) 0 0/100% 100%`;
+            if (k === 'system') return (
+              <button type="button" class={'thc' + (on ? ' on' : '')} onClick={() => set({ theme: k })} title={t(THEMES[k].label)}>
+                <span class="ths both" style={`background:${pic('studio')};box-shadow:${(themeDef('studio').edge || '').split(',')[0]}`}>
+                  <i style={`background:${pic('daylight')}`}></i>
+                  <span style={`color:${resolveText('auto', 'studio')};font:560 14px/1 ${F};letter-spacing:-.02em`}>1,284</span>
+                </span>
+                <span class="txl">{t(THEMES[k].label)}</span>
+              </button>
+            );
             return (
               <button type="button" class={'thc' + (on ? ' on' : '')} onClick={() => set({ theme: k })} title={t(THEMES[k].label)}>
-                <span class="ths" style={`background:url(${ditheredBg(k, s.accent, tintable ? s.tint || 0 : 0, 120, 72, 0, .45, { radius: 12, mood: { color: UP, level: .75 } })}) 0 0/100% 100%;box-shadow:${(def.edge || '').split(',')[0]}`}>
+                <span class="ths" style={`background:${pic(k)};box-shadow:${(def.edge || '').split(',')[0]}`}>
                   <span style={`color:${resolveText(s.textColor, k)};font:560 14px/1 ${F};letter-spacing:-.02em`}>1,284</span>
                 </span>
                 <span class="txl">{t(THEMES[k].label)}</span>

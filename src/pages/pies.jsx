@@ -61,6 +61,7 @@ function PieDetail({ id, m }) {
   const p = res.data;
   const fx = m.d.fx || 1;
   if (!p) return <Card><div style="display:flex;justify-content:center;padding:40px">{res.err ? <span class="muted">{res.err.message}</span> : <Spinner size={18} />}</div></Card>;
+  const top = Math.max(1, ...p.instruments.map(i => Math.max(i.current || 0, i.expected || 0)));   // the bars share one scale
   const [sl] = PIE_STATUS()[p.status] || [p.status || '', 'var(--color-neutral-400)'];
   return (
     <div class="grid">
@@ -79,8 +80,8 @@ function PieDetail({ id, m }) {
             {i.issues.length > 0 && <Chip color={DOWN} bg={tint(DOWN)}><i class="ph ph-warning"></i>{i.issues.map(x => x.name.replace(/_/g, ' ').toLowerCase()).join(', ')}</Chip>}
             <span style="width:150px;display:flex;flex-direction:column;gap:4px">
               <span style="position:relative;height:5px;border-radius:3px;background:rgba(var(--ink-rgb),.07)">
-                <span style={`position:absolute;left:0;top:0;bottom:0;border-radius:3px;width:${Math.min(100, (i.current || 0) * 2)}%;background:${ix < 5 ? catColor(ix) : OTHER}`}></span>
-                <span style={`position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;left:${Math.min(100, (i.expected || 0) * 2)}%;background:var(--color-neutral-200)`} title={t('target')}></span>
+                <span style={`position:absolute;left:0;top:0;bottom:0;border-radius:3px;width:${(i.current || 0) / top * 100}%;background:${ix < 5 ? catColor(ix) : OTHER}`}></span>
+                <span style={`position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;left:calc(${(i.expected || 0) / top * 100}% - 1px);background:var(--color-neutral-200)`} title={t('target')}></span>
               </span>
               <span class="t2" style="display:flex;justify-content:space-between"><span>{m.fmt(i.current || 0, 1)} %</span><span>{t('target {p} %', { p: m.fmt(i.expected || 0, 1) })}</span></span>
             </span>

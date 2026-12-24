@@ -63,7 +63,7 @@ export function TaxPage({ m }) {
             <span style="width:100px;text-align:right">{t('Gross')}</span><span style="width:100px;text-align:right">{t('To pay in CZ')}</span></div>
           {D.rows.map(x => (
             <div class="lrow">
-              <span class="sc t1">{x.country}{x.domestic ? <span class="t2" style="display:inline;margin-left:6px">{t('taxed in CZ at source — not in the return')}</span> : ` · ${x.count}×`}</span>
+              <span class="sc" style="display:flex;flex-direction:column;gap:3px"><span class="t1">{x.country} · {x.count}×</span>{x.domestic && <span class="t2" style="white-space:normal;line-height:1.35">{t('taxed in CZ at source — not in the return')}</span>}</span>
               <span class="num" style="width:70px;text-align:right;color:var(--color-neutral-400)">{m.fmt(x.rate * 100, 1)} %</span>
               <span class="num" style="width:100px;text-align:right">{m.fmt.m(x.net, 2)}</span>
               <span class="num" style="width:100px;text-align:right">{m.fmt.m(x.gross, 2)}</span>
@@ -93,7 +93,7 @@ export function TaxPage({ m }) {
             <SymCell sym={x.sym} name={m.fmt.m(x.qty, x.qty % 1 ? 4 : 0) + ' ' + t('pcs') + ' · ' + t('bought {d}', { d: dfmt(x.buyTime) })} ticker={x.ticker} />
             <span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
               <span class="num">{dfmt(x.freeFrom)}</span>
-              <span class="num" style={`font-size:11px;color:${x.gain >= 0 ? UP : DOWN}`}>{m.fmt.signed(x.gain, 0)}</span>
+              <span class="num" style={`font-size:11px;color:${x.gain >= 0 ? UP : DOWN}`}>{m.fmt.ms(x.gain, 0)}</span>
             </span>
           </div>
         )) : <Empty icon="ph-hourglass" title={t('Nothing in the next 12 months')} text={t('Lots of your holdings that pass the 3-year test show up here, with the date and the current gain.')} />}

@@ -35,8 +35,15 @@ function daily(pts) {
   return out;
 }
 
+// money the account earned outside the price moves: [[t, amount]] ascending — dividends and interest, minus account fees
+const INCOME = ['INTEREST_ON_FREE_CASH', 'LENDING_INTEREST', 'FEE'];
+function incomeOf(dividends, transactions) {
+  return dividends.map(d => [d.time, d.amount || 0])
+    .concat(transactions.filter(x => INCOME.includes(x.type)).map(x => [x.time, x.type === 'FEE' ? -Math.abs(x.amount || 0) : x.amount || 0]))
+    .filter(x => x[0] && x[1]).sort((a, b) => a[0] - b[0]);
+}
 // time-weighted growth: [[t, factor since the first point]]. `income` = [[t, amount]] ascending: dividends and interest,
-// which Trading 212 keeps outside its P/L (estimated points already contain them)
+// which Trading 212 keeps outside its P/L (and so do the rebuilt points, see fullhistory.js)
 function growth(pts, income = []) {
   const out = [];
   let f = 1, j = 0;
@@ -44,7 +51,7 @@ function growth(pts, income = []) {
     if (i) {
       const a = pts[i - 1];
       let inc = 0;
-      while (j < income.length && income[j][0] <= p[0]) { if (income[j][0] > a[0] && !p[3]) inc += income[j][1]; j++; }
+      while (j < income.length && income[j][0] <= p[0]) { if (income[j][0] > a[0]) inc += income[j][1]; j++; }
       const dpl = num(p[2] - a[2]);
       const flow = num(p[1] - a[1]) - dpl - inc;         // the income is in the value already, it isn't a deposit
       const base = num(a[1]) + Math.max(0, flow);
@@ -96,18 +103,19 @@ function volatility(g) {
   return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1)) * Math.sqrt(252);
 }
 
-// money-weighted yearly return: flows [[t, amount]] (deposit > 0), worth `value` at `now` → fraction or null
-function xirr(flows, value, now) {
+// money-weighted return: flows [[t, amount]] (deposit > 0), worth `value` at `now` → { r, yearly } or null.
+// Yearly from one year on. A shorter time isn't blown up to a year (+3 % in a month is not +43 % a year): it gets its own return.
+function moneyReturn(flows, value, now) {
   const f = flows.filter(x => x[1]);
   if (!f.length || !(value >= 0)) return null;
-  const t0 = Math.min(...f.map(x => x[0]));
-  const span = (now - t0) / (365 * DAY);
-  if (span < 30 / 365) return null;
-  const npv = r => f.reduce((a, [t, v]) => a + v * Math.pow(1 + r, (now - t) / (365 * DAY)), 0) - value;
+  const span = now - Math.min(...f.map(x => x[0]));
+  if (span < 2 * DAY) return null;
+  const yearly = span >= 364 * DAY, unit = yearly ? 365 * DAY : span;
+  const npv = r => f.reduce((a, [t, v]) => a + v * Math.pow(1 + r, (now - t) / unit), 0) - value;
   let lo = -0.99, hi = 10;
   if (npv(lo) > 0 || npv(hi) < 0) return null;
   for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2; if (npv(m) > 0) hi = m; else lo = m; }
-  return (lo + hi) / 2;
+  return { r: (lo + hi) / 2, yearly };
 }
 
 // the same deposits and withdrawals put into the benchmark on the same days → its value now
@@ -155,12 +163,12 @@ function analyse({ points, from = 0, income = [], flows = null, bench = null, va
       whatIf: flows && flows.length ? whatIf(flows, bench) : null };
     if (b.whatIf) b.whatIf.diff = value - b.whatIf.value;
   }
-  const dd = drawdown(g);
+  const dd = drawdown(g), money = flows ? moneyReturn(flows, value, now) : null;
   return {
     from: start, partial: from > 0 && start > from + 2 * DAY, estimated: sel.some(p => p[3]),
     line: thin(g, 260).map(([t, v]) => [t, (v - 1) * 100]),
-    total: total * 100, yearly: years >= 1 ? (Math.pow(1 + total, 1 / years) - 1) * 100 : null,
-    irr: flows ? (x => (x == null ? null : x * 100))(xirr(flows, value, now)) : null,
+    total: total * 100, yearly: years >= 1.1 ? (Math.pow(1 + total, 1 / years) - 1) * 100 : null,
+    money: money && { r: money.r * 100, yearly: money.yearly },
     months: months.map(x => ({ ...x, r: x.r * 100 })),
     best: rank.length ? { ...rank[rank.length - 1], r: rank[rank.length - 1].r * 100 } : null, worst: rank.length ? { ...rank[0], r: rank[0].r * 100 } : null,
     upMonths: months.filter(x => x.r > 0).length,
@@ -169,4 +177,4 @@ function analyse({ points, from = 0, income = [], flows = null, bench = null, va
   };
 }
 
-module.exports = { analyse, dietz, flowsOf, growth, daily, drawdown, monthly, xirr, whatIf, volatility, at };
+module.exports = { analyse, dietz, INCOME, incomeOf, flowsOf, growth, daily, drawdown, monthly, moneyReturn, whatIf, volatility, at };

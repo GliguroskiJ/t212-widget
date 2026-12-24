@@ -8,8 +8,25 @@ const addYear = t => { const d = new Date(t); d.setFullYear(d.getFullYear() + 1)
 
 // ── dividend forecast ────────────────────────────────────────
 // Every payment of the last 12 months is expected again a year later, with the amount per share it had and the
-// shares held now. A holding that hasn't paid yet falls back to its published yield, spread over four payments.
+// shares held now. A holding bought less than a year ago has seen only a part of its yearly payments, so the missing
+// ones are added in its own rhythm. One that hasn't paid yet falls back to its published yield, spread over four payments.
 // Amounts are net in the account currency, as Trading 212 paid them; the yield fallback is reduced by `wht`.
+const RHYTHM = [1, 3, 6, 12];     // months between payments
+const nearest = m => RHYTHM.reduce((a, b) => (Math.abs(Math.log(m / b)) < Math.abs(Math.log(m / a)) ? b : a));
+const monthsBack = (t, n) => { const d = new Date(t), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() - n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return d.getTime(); };
+// payments [[time, amount per share]] that came before the holding was bought, back to `from`; `perYear` = published yearly dividend per share, net
+function missed(rows, from, perYear) {
+  // one payment can come in several rows (ordinary part + return of capital)
+  const paid = [];
+  for (const [t, a] of rows) { const l = paid[paid.length - 1]; if (l && t - l[0] < 10 * DAY) l[1] += a; else paid.push([t, a]); }
+  const n = paid.length, first = paid[0][0], avg = paid.reduce((a, p) => a + p[1], 0) / n;
+  let step = null;
+  if (n > 1) step = nearest((paid[n - 1][0] - first) / (n - 1) / (YEAR / 12));
+  else if (perYear > 0) step = nearest(12 * avg / perYear);
+  const out = [];
+  if (step) for (let i = 1; i * step < 12 && n + out.length < 12 / step; i++) { const t = monthsBack(first, i * step); if (t <= from) break; out.push([t, avg]); }
+  return out;
+}
 function forecast({ dividends, positions, yields = {}, wht = () => 0.15, now = Date.now() }) {
   const events = [], by = {};
   const add = (p, time, amount, how) => {
@@ -20,10 +37,15 @@ function forecast({ dividends, positions, yields = {}, wht = () => 0.15, now = D
   for (const p of positions) {
     if (!(p.qty > 0)) continue;
     const mine = dividends.filter(d => d.ticker === p.ticker && d.time > now - YEAR && d.time <= now && d.amount > 0 && d.qty > 0);
-    if (mine.length) { for (const d of mine) add(p, addYear(d.time), d.amount / d.qty * p.qty, 'history'); continue; }
-    const y = yields[p.ticker];
-    if (!y || !(y.yield > 0) || y.yield > 0.3) continue;
-    const net = p.value * y.yield * (1 - wht(p));
+    const y = yields[p.ticker], known = y && y.yield > 0 && y.yield <= 0.3;
+    const net = known ? p.value * y.yield * (1 - wht(p)) : 0;
+    if (mine.length) {
+      const paid = mine.map(d => [d.time, d.amount / d.qty]).sort((a, b) => a[0] - b[0]);
+      if (p.opened > now - YEAR) paid.push(...missed(paid, now - YEAR, net / p.qty));
+      for (const [t, a] of paid) add(p, addYear(t), a * p.qty, 'history');
+      continue;
+    }
+    if (!known) continue;
     let first = y.next && y.next > now ? y.next : now + 45 * DAY;
     while (first > now + YEAR / 4) first -= YEAR / 4;
     for (let i = 0; i < 4; i++) add(p, first + i * YEAR / 4, net / 4, 'yield');

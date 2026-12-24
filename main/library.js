@@ -14,6 +14,7 @@ const { apiRequest, shortTicker, marketOf } = require('./t212');
 const { Limiter } = require('./limiter');
 const { candidates, searchIsin, chart, plausible } = require('./backfill');
 const { timedFetch, pool } = require('./net');
+const { curUnit } = require('./notify');
 
 const KINDS = {
   orders: { path: '/equity/history/orders', limit: 'hOrders', scope: 'History – orders' },
@@ -24,6 +25,8 @@ const PRICE_RANGES = { '1D': ['1d', '5m'], '1W': ['5d', '30m'], '1M': ['1mo', '1
 const PRICE_TTL = { '1D': 120e3, '1W': 600e3 };
 const DAY = 86400e3;
 // evenly thin a series to at most n points (keeps the last one)
+// unknown on either side → can't be told, passes
+const sameCurrency = (a, b) => !a || !b || curUnit(a)[0] === curUnit(b)[0];
 const thin = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
 const RESCAN = 45 * DAY;   // incremental sync re-reads this much recent history
 const YF_TYPES = ['EQUITY', 'ETF', 'INDEX', 'MUTUALFUND', 'CRYPTOCURRENCY', 'CURRENCY', 'FUTURE'];
@@ -712,12 +715,18 @@ class Library extends EventEmitter {
   }
 
   // ── price history from Yahoo Finance (the API has no candles) ──
+  // The symbol is remembered for good only when today's price confirmed it. Without a price (instruments sold long
+  // ago) the quote currency has to match and the answer lasts until the app closes: a wrong guess must not stay
+  // behind charts, quotes and alerts when the instrument is bought again.
   async resolveSymbol(ticker, isin, refPrice) {
     const h = this.store.history;
     h.symbols = h.symbols || {};
-    const cache = h.symbols;
+    const cache = h.symbols, guess = this.symbolGuess = this.symbolGuess || {};
     if (String(ticker).startsWith('yf:')) { const y = ticker.slice(3); return YF_SYMBOL.test(y) ? y : null; }
     if (cache[ticker]) return cache[ticker];
+    if (!refPrice && guess[ticker]) return guess[ticker];
+    const known = this.instrumentIndex()[ticker] || {}, traded = this.data.orders.find(o => o.ticker === ticker) || {};
+    const cur = known.currency || traded.instrCur;
     const list = candidates(ticker);
     const tried = new Set();
     for (const pass of [0, 1]) {
@@ -726,7 +735,10 @@ class Library extends EventEmitter {
         tried.add(sym);
         try {
           const c = await chart(this.fetch, sym, '5d', '1d');
-          if (c && plausible(c.last, refPrice)) { cache[ticker] = sym; this.store.saveHistorySoon && this.store.saveHistorySoon(); return sym; }
+          if (!c || !plausible(c.last, refPrice)) continue;
+          if (!refPrice) { if (!sameCurrency(c.meta.currency, cur)) continue; guess[ticker] = sym; return sym; }
+          cache[ticker] = sym; this.store.saveHistorySoon && this.store.saveHistorySoon();
+          return sym;
         } catch {}
       }
       if (pass === 0) list.push(...(await searchIsin(this.fetch, isin)));

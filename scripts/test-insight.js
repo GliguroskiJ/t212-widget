@@ -12,16 +12,20 @@ near(P.flowsOf(pts).reduce((a, f) => a + f[1], 0), 1100);
 near(P.dietz([[0, 1000, 0], [10, 1100, 100]], 100), 0.1);
 near(P.dietz([[0, 1000, 0], [5, 2000, 0], [10, 2100, 100]], 100), 100 / 1500);
 assert.equal(P.dietz([[0, 0, 0]], 5), 0);
-// a dividend raises the value but not Trading 212's P/L → counted as income, not as a deposit; estimated points include it already
+// a dividend raises the value but not Trading 212's P/L → counted as income, not as a deposit; the same for rebuilt points
 near(P.growth([[1, 1000, 0], [2, 1010, 0]], [[2, 10]]).at(-1)[1], 1.01, 1e-9);
-near(P.growth([[1, 1000, 0], [2, 1010, 10, 1]], [[2, 10]]).at(-1)[1], 1.01, 1e-9);
+near(P.growth([[1, 1000, 0, 1], [2, 1010, 0, 1]], [[2, 10]]).at(-1)[1], 1.01, 1e-9);
+assert.deepEqual(P.incomeOf([{ time: 3, amount: 5 }], [{ type: 'DEPOSIT', time: 1, amount: 100 }, { type: 'INTEREST_ON_FREE_CASH', time: 2, amount: 1 }, { type: 'FEE', time: 4, amount: 2 }, { type: 'OTHER', time: 5, amount: 50 }]), [[2, 1], [3, 5], [4, -2]]);
 const dd = P.drawdown([[1, 1], [2, 2], [3, 1.5], [4, 1.8]]);
 near(dd.pct, -0.25); assert.equal(dd.from, 2); assert.equal(dd.to, 3); near(dd.now, -0.1);
 const mo = P.monthly([[T(2025, 1, 5), 1], [T(2025, 1, 31), 1.1], [T(2025, 2, 28), 1.21]]);
 assert.equal(mo.length, 2); near(mo[0].r, 0.1); near(mo[1].r, 0.1);
-near(P.xirr([[0, 1000]], 1100, 365 * DAY), 0.1, 1e-4);
-near(P.xirr([[0, 1000], [182.5 * DAY, 1000]], 2150, 365 * DAY), 0.1006, 2e-3);
-assert.equal(P.xirr([[0, 1000]], 1001, DAY), null, 'too short to be yearly');
+near(P.moneyReturn([[0, 1000]], 1100, 365 * DAY).r, 0.1, 1e-4); near(P.moneyReturn([[0, 1000]], 1210, 730 * DAY).r, 0.1, 1e-4);
+near(P.moneyReturn([[0, 1000], [182.5 * DAY, 1000]], 2150, 365 * DAY).r, 0.1006, 2e-3);
+// under a year: the return of that time, not blown up to a year
+const month = P.moneyReturn([[0, 1000]], 1030, 30 * DAY); near(month.r, 0.03, 1e-6); assert.equal(month.yearly, false);
+near(P.moneyReturn([[0, 1000], [15 * DAY, 1000]], 2030, 30 * DAY).r, 0.02, 2e-4, 'half of the money worked half of the time');
+assert.equal(P.moneyReturn([[0, 1000]], 1001, DAY), null, 'a day says nothing');
 const wi = P.whatIf([[1, 100], [3, 100]], [[1, 10], [2, 15], [3, 20]]);
 near(wi.value, 300); near(wi.net, 200);
 const an = P.analyse({ points: pts, from: 0, flows: [[T(2025, 1, 1), 1000], [T(2025, 2, 2), 1100]], bench: [[T(2025, 1, 1), 100], [T(2025, 2, 2), 110], [T(2025, 3, 1), 110]], value: 2420, now: T(2025, 3, 1) });
@@ -37,6 +41,16 @@ near(f.by.find(x => x.ticker === 'A').amount, 44, 1e-9, 'twice the shares → tw
 near(f.by.find(x => x.ticker === 'B').amount, 2000 * 0.04 * 0.85, 1e-9);
 assert.deepEqual(f.silent, ['C']); assert.equal(f.months.length, 13);
 near(f.months.reduce((a, m) => a + m.amount, 0), f.total, 1e-9, 'every expected payment falls into the table');
+
+// held for three months of a quarterly payer: the payments from before the purchase are added in the same rhythm
+const young = (d, o = {}) => I.forecast({ now, positions: [{ ticker: 'Q', sym: 'Q', name: 'Q', qty: 10, value: 1000, opened: T(2026, 2, 1), ...o }], dividends: d.map(([y, m, a, q = 10]) => ({ ticker: 'Q', amount: a, qty: q, time: T(y, m, 15) })), yields: o.yields || {}, wht: () => 0 });
+let q = young([[2026, 2, 5], [2026, 5, 5]]);
+near(q.total, 20, 1e-9, 'four quarterly payments'); assert.deepEqual(q.events.map(e => new Date(e.time).getMonth() + 1), [8, 11, 2, 5]);
+near(young([[2026, 5, 5]], { yields: { Q: { yield: 0.02 } } }).total, 20, 1e-9, 'one payment so far: the yield tells how often');
+near(young([[2026, 5, 20]], { yields: { Q: { yield: 0.02 } } }).total, 20, 1e-9, 'a yearly payer is not multiplied');
+near(young([[2026, 5, 5]]).total, 5, 1e-9, 'nothing to tell the rhythm from');
+near(young([[2026, 5, 3], [2026, 5, 2]], { yields: { Q: { yield: 0.02 } } }).total, 20, 1e-9, 'one payment in two rows');
+near(young([[2026, 2, 5], [2026, 5, 5]], { opened: T(2024, 1, 1) }).total, 10, 1e-9, 'held all year: what came is what comes');
 
 // ── look-through ──
 const etf = I.profile({ quoteType: { quoteType: 'ETF' }, topHoldings: { holdings: [{ symbol: 'NVDA', holdingName: 'NVIDIA Corp', holdingPercent: { raw: 0.05 } }], sectorWeightings: [{ technology: { raw: 0.3 } }, { healthcare: { raw: 0.7 } }] } });

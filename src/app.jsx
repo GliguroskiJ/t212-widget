@@ -189,6 +189,10 @@ function SideNav({ page, arg, lib, go }) {
     window.addEventListener('mousedown', off); window.addEventListener('keydown', key); window.addEventListener('blur', close); window.addEventListener('resize', close);
     return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', key); window.removeEventListener('blur', close); window.removeEventListener('resize', close); };
   }, [cm]);
+  // pages below the edge of a low window: the list fades out there
+  const [more, setMore] = useState(false);
+  const edge = () => { const el = ref.current; if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4); };
+  useEffect(() => { edge(); window.addEventListener('resize', edge); return () => window.removeEventListener('resize', edge); }, [list.length]);
   const isOn = k => page === k || (k === 'holdings' && page === 'instrument' && !String(arg).startsWith('yf:'));
   const custom = (settings.navOrder || []).length > 0 || (settings.navHidden || []).length > 0;
   const edit = () => { setCm(null); openMenuEditor(); go('settings', 'appearance'); };
@@ -200,7 +204,7 @@ function SideNav({ page, arg, lib, go }) {
   };
   return (
     <>
-      <div class="nav-list" ref={ref} onContextMenu={menu}>
+      <div class={'nav-list' + (more ? ' more' : '')} ref={ref} onScroll={edge} onContextMenu={menu}>
         {list.map(([k, label, icon]) => (
           <button key={k} data-k={k} class={'nav-i' + (isOn(k) ? ' on' : '')} aria-current={isOn(k) ? 'page' : undefined} title={settings.sideMini ? label : undefined} aria-label={label} onClick={() => go(k)}>
             <i class={'ph ' + icon}></i><span>{label}</span>
