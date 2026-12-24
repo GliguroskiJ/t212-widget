@@ -1,4 +1,4 @@
-.notes{flex:1;min-height:0;margin-top:14px;padding:10px 12px;border-radius:6px;background:rgba(var(--ink-rgb),.035);box-shadow:inset 0 0 0 1px rgba(var(--ink-rgb),.06);font:400 11.5px/1.55 "Inter",sans-serif;color:var(--color-neutral-400);white-space:pre-wrap;overflow-wrap:anywhere}
+.notes{flex:1;min-height:0;margin-top:14px;padding:10px 12px;border-radius:9px;background:rgba(var(--ink-rgb),.035);font:400 11.5px/1.55 var(--font);color:var(--color-neutral-400);white-space:pre-wrap;overflow-wrap:anywhere}
 .notes .mono{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--color-neutral-300)}
 .foot{display:flex;align-items:center;gap:8px;margin-top:14px}
 .foot .btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -7,7 +7,7 @@
 
 .notes.changes{margin-top:8px;white-space:normal;color:var(--color-neutral-300)}
 .changes .chv+.chv{margin-top:10px}
-.changes .chh{font:500 10px/1 "Inter",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--color-neutral-500);margin-bottom:6px}
+.changes .chh{font:500 11.5px/1 var(--font);color:var(--color-neutral-500);margin-bottom:6px}
 .changes ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
 .changes li{position:relative;padding-left:14px}
 .changes li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--color-accent-400)}

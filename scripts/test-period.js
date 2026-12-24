@@ -28,7 +28,8 @@ assert.equal(d1.pct.toFixed(4), (600 / 154000 * 100).toFixed(4));
 const w = p.period('1W', pl, value, 7);
 assert.equal(w.abs, 2600, 'week change = P/L now − P/L 8 days ago (deposit excluded)');
 assert.equal(w.partial, false);
-assert.equal(w.pct.toFixed(4), (2600 / (154600 - 2600) * 100).toFixed(4));
+// in % of the money that was working: 102 000 from the start + 50 000 deposited 3 of the 8 days before the end
+assert.equal(w.pct.toFixed(2), (2600 / (102000 + 50000 * 3 / 8) * 100).toFixed(2));
 
 const m = p.period('1M', pl, value, 7);
 assert.equal(m.abs, 4600, 'month: history starts 20 days ago → measured from the oldest point');

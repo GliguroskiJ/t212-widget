@@ -1,5 +1,5 @@
 // Smoke test: boots the real main process against a fake API, connects, captures windows.
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeTheme } = require('electron');
 const path = require('path'); const fs = require('fs'); const http = require('http');
 const OUT = process.env.SMOKE_OUT || '/tmp/claude-0/smoke';
 fs.mkdirSync(OUT, { recursive: true });
@@ -42,8 +42,9 @@ app.whenReady().then(async () => {
   await wait(2500);
   const sw = wins().find(w => w.webContents.getURL().includes('app.html'));
   fs.writeFileSync(OUT + '/4-settings.png', (await sw.webContents.capturePage()).toPNG());
-  for (const r of ['overview', 'activity/orders', 'activity/transactions', 'holdings', 'pies', 'orders', 'reports']) {
-    sw.webContents.send('app-goto', r); await wait(1200);
+  for (const r of ['overview', 'activity/orders', 'activity/transactions', 'holdings', 'pies', 'orders', 'reports',
+    'analysis/performance', 'analysis/exposure', 'analysis/dividends', 'analysis/rebalance', 'instrument/NVDA_US_EQ', 'tax', 'watchlist', 'news', 'heatmap', 'calendar', 'notifications', 'settings/system']) {
+    sw.webContents.send('app-goto', r); await wait(900);
     fs.writeFileSync(OUT + '/app-' + r.replace('/', '_') + '.png', (await sw.webContents.capturePage()).toPNG());
   }
   const st = await sw.webContents.executeJavaScript("window.api.lib('status')");
@@ -53,6 +54,12 @@ app.whenReady().then(async () => {
   await sw.webContents.executeJavaScript("window.api.setSettings({theme:'indigo', size:'small'})");
   await wait(1500);
   fs.writeFileSync(OUT + '/5-small-indigo.png', (await widget.webContents.capturePage()).toPNG());
+  // "Like the system" has to see the system's colours: our windows match what Electron says the system uses
+  const light = () => sw.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: light)').matches");
+  const seen = {};
+  for (const th of ['daylight', 'studio', 'system']) { await sw.webContents.executeJavaScript(`window.api.setSettings({theme:'${th}'})`); await wait(400); seen[th] = [nativeTheme.themeSource, await light()]; }
+  if (seen.daylight[1] !== true || seen.studio[1] !== false || seen.system[0] !== 'system' || seen.system[1] !== !nativeTheme.shouldUseDarkColors) errors.push('THEME ' + JSON.stringify(seen));
+  console.log('themes [source, light]:', seen);
   const ud = app.getPath('userData');
   console.log('files:', fs.readdirSync(ud).filter(f => !/^(Cache|Code|GPU|Local|Session|Shared|Dawn|Network|blob|Crash|DawnGraphite|Preferences|Dictionaries|Trust)/.test(f)));
   console.log('settings.json:', JSON.parse(fs.readFileSync(path.join(ud, 'settings.json'))));

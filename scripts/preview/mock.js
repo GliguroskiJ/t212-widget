@@ -9,8 +9,10 @@
     TSLA_US_EQ: { sym: 'TSLA', name: 'Tesla Inc', cur: 'USD', rules: { day: null, above: null, below: 200, gainPct: null, lossPct: 10 }, state: { loss: { armed: false, at: now - 3 * 3600e3 } } },
     MSFT_US_EQ: { sym: 'MSFT', name: 'Microsoft Corp', cur: 'USD', rules: { day: 4, above: null, below: null, gainPct: null, lossPct: null }, state: {} }
   };
-  const S = series(48, 1276228.1, 0.0055, 991);
-  S[S.length - 1] = 1284640.5;
+  const N = 240;
+  const S = series(N, 1276228.1, 0.0016, 991);
+  // end exactly on today's value: the walk is tilted, not cut
+  { const k = 1284640.5 / S[N - 1]; S.forEach((v, i) => { S[i] = v * (1 + (k - 1) * i / (N - 1)); }); }
   const POS = [
     ['VWCEd_EQ', 'Vanguard FTSE All-World', 354560, 12.1, 27.6, 2164, 128.40, 'EUR', 7],
     ['NVDA_US_EQ', 'NVIDIA Corp', 236410, 68.9, 18.4, 112, 84.20, 'USD', 13],
@@ -24,13 +26,13 @@
     value: 1284640.5, cash: 42180, invested: 1242460, allTimePL: 184220, allTimePct: 16.72,
     dayAbs: 8412.4, dayPct: 0.66, dividendsYTD: 11640, holdings: 6, markets: 3, fx: 1,
     reserved: 1800, inPies: 820, totalCost: 1058240, realizedPL: 21400, unrealizedPL: 162820,
-    positions: POS, series: S.map((v, i) => [now - (47 - i) * 9 * 60e3, v])
+    positions: POS, series: S.map((v, i) => [now - (N - 1 - i) * 1.8 * 60e3, v])
   };
   // range-aware series with P/L per point + the period change, like main/t212.js sends it
-  const SPAN = { '6M': 4 * 86400e3, YTD: 7 * 86400e3,  '1D': 9 * 60e3, '1W': 3.5 * 3600e3, '1M': 15 * 3600e3, '1Y': 7.6 * 86400e3, 'ALL': 7.6 * 86400e3 };
+  const SPAN = { '1D': 1.8 * 60e3, '1W': .7 * 3600e3, '1M': 3 * 3600e3, '6M': 18 * 3600e3, YTD: 34 * 3600e3, '1Y': 36 * 3600e3, ALL: 76 * 3600e3 };
   const rng = (cfg.settings && cfg.settings.range) || '1D';
   const PL0 = data.allTimePL - (data.value - S[0]);
-  data.series = S.map((v, i) => [now - (47 - i) * SPAN[rng], v, PL0 + (v - S[0]), i < 6 && rng !== '1D' ? 1 : 0]);
+  data.series = S.map((v, i) => [now - (N - 1 - i) * SPAN[rng], v, PL0 + (v - S[0]), i < N / 8 && rng !== '1D' ? 1 : 0]);
   const basePl = rng === 'ALL' ? 0 : PL0;
   const abs = data.allTimePL - basePl;
   data.period = Object.assign({ range: rng, abs, pct: rng === 'ALL' ? data.allTimePct : abs / (data.value - abs) * 100,
@@ -42,12 +44,12 @@
   if (cfg.noData) state.data = null;
   if (state.status === 'error' && !state.error) state.error = { kind: 'auth', code: 401, message: '401 Unauthorized', retryAt: now + 60000 };
   if (state.status === 'error') state.lastSync = new Date().setHours(9, 42, 0, 0);
-  const settings = Object.assign({ env: 'live', size: 'medium', largeView: 'chart', range: '1D', theme: 'acrylic', motion: 'full', opacity: 1, numberFormat: 'en', refreshSeconds: 30, displayCurrency: 'account', pauseWhenClosed: true, startWithWindows: true, alwaysOnTop: false, lockPosition: false, showWidget: true }, cfg.settings || {});
+  const settings = Object.assign({ env: 'live', size: 'medium', largeView: 'chart', range: '1D', theme: 'studio', motion: 'full', opacity: 1, numberFormat: 'en', refreshSeconds: 30, displayCurrency: 'account', pauseWhenClosed: true, startWithWindows: true, alwaysOnTop: false, lockPosition: false, showWidget: true }, cfg.settings || {});
   const ls = { state: [], settings: [] };
   window.__emit = (k, v) => ls[k].forEach(f => f(v));
   const noop = () => Promise.resolve(true);
   window.api = {
-    init: () => Promise.resolve({ settings, state, update: cfg.update || { status: 'none', current: '1.6.3', checkedAt: Date.now() - 120e3 }, version: '1.6.3', platform: cfg.platform || 'win32', route: cfg.route || '', lib: lstat, dataDir: 'C:\\Users\\user\\AppData\\Roaming\\T212 Widget' }),
+    init: () => Promise.resolve({ settings, state, update: cfg.update || { status: 'none', current: '2.0.0', checkedAt: Date.now() - 120e3 }, version: '2.0.0', platform: cfg.platform || 'win32', route: cfg.route || '', lib: lstat, dataDir: 'C:\\Users\\user\\AppData\\Roaming\\T212 Widget' }),
     setSettings: p => { Object.assign(settings, p); window.__emit('settings', { ...settings }); return Promise.resolve(settings); },
     refresh: noop, openSettings: noop, hideWidget: noop, showWidget: noop, quit: noop, closeSettings: noop, minimizeSettings: noop,
     clearHistory: noop, openDataFolder: noop, openExternal: noop, resetPosition: noop,
@@ -196,7 +198,7 @@
     },
     heatmapRefresh: a => LIB.heatmap(a),
     status: () => lstat,
-    series: a => ({ range: a.range, series: data.series, period: data.period }),
+    series: a => ({ range: a.range, series: data.series.map((p, i) => [now - (N - 1 - i) * (SPAN[a.range] || SPAN['1M']), p[1], p[2], 0]), period: { ...data.period, range: a.range } }),
     stats, recent: a => [...orders.slice(0, 4).map(x => ({ ...x, kind: 'orders' })), ...dividends.slice(0, 2).map(x => ({ ...x, kind: 'dividends' })), ...txs.slice(0, 2).map(x => ({ ...x, kind: 'transactions' }))].sort((a, b) => b.time - a.time).slice(0, a.limit || 8),
     activity: a => { let l = L[a.kind] || []; if (a.type) l = l.filter(x => (a.kind === 'orders' ? x.side : x.type) === a.type); if (a.q) l = l.filter(x => (x.sym + x.name).toLowerCase().includes(a.q.toLowerCase())); return { items: l.slice(0, a.limit || 100), total: l.length }; },
     pending: () => [
@@ -218,7 +220,7 @@
       { id: 7, status: 'Failed', from: now - 700 * DAY, to: now - 365 * DAY, include: { includeOrders: true } }],
     logos: a => Object.fromEntries(a.tickers.map((tk, i) => [tk, i % 3 === 2 ? null : 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="14" fill="' + ['#76b900', '#0a66c2', '#111', '#e31937', '#d62d20'][i % 5] + '"/><text x="32" y="40" font-family="Arial" font-weight="700" font-size="20" fill="#fff" text-anchor="middle">' + tk.slice(0, 2) + '</text></svg>')])),
     performance: () => ({ w1: 1.8, m1: -3.2, m3: 6.4, m6: 12.1, ytd: 18.9, y1: 24.3, y3: 61.2, y5: null, high5: 140, low5: 38 }),
-    netDeposits: () => ({ complete: true, pts: data.series.map((p, i) => [p[0] - 1, 1080000 + Math.floor(i / 12) * 15000]) }),
+    netDeposits: () => ({ complete: true, pts: data.series.map((p, i) => [p[0] - 1, 1080000 + Math.floor(i / 60) * 15000]) }),
     keyStats: () => ({ marketCap: 3.2e12, pe: 41.3, divYield: 0.0004, eps: 2.94, currency: 'USD' }),
     calendar: () => { const D = 86400e3, ev = []; const y = new Date(); y.setHours(12, 0, 0, 0);
       [['NVDA_US_EQ', 'NVDA', 'NVIDIA', 'earnings', 6], ['MSFT_US_EQ', 'MSFT', 'Microsoft', 'earnings', 9], ['AAPL_US_EQ', 'AAPL', 'Apple', 'earnings', 10], ['AAPL_US_EQ', 'AAPL', 'Apple', 'exdiv', 18], ['AAPL_US_EQ', 'AAPL', 'Apple', 'divpay', 22], ['CEZ_CZ_EQ', 'CEZ', 'ČEZ', 'paid', -8], ['VWCEd_EQ', 'VWCE', 'Vanguard', 'paid', -2], ['MSFT_US_EQ', 'MSFT', 'Microsoft', 'exdiv', 6]]
@@ -234,7 +236,9 @@
     newsSources: () => ({ feeds: { yahoo: true, google: true, googleCz: true }, sources: [['reuters', 'Reuters', 'news', 12], ['ap', 'Associated Press', 'news', 4], ['bloomberg', 'Bloomberg', 'news', 3], ['cnbc', 'CNBC', 'news', 0], ['ft', 'Financial Times', 'news', 0],
       ['zacks', 'Zacks', 'analysis', 9], ['simplywallst', 'Simply Wall St', 'analysis', 7], ['gurufocus', 'GuruFocus', 'analysis', 5], ['motleyfool', 'The Motley Fool', 'analysis', 2], ['globenewswire', 'GlobeNewswire', 'press', 3], ['businesswire', 'Business Wire', 'press', 1],
       ['patria', 'Patria.cz', 'cz', 2], ['kurzy', 'Kurzy.cz', 'cz', 1], ['insidermonkey', 'Insider Monkey', 'analysis', 0], ['fool-uk', 'Fool UK', 'other', 1]].map(([key, name, group, count]) => ({ key, name, group, count, on: key !== 'insidermonkey' })) }),
-    notifications: () => { const n = Date.now(); return { unread: 3, alerts: ALERTS, items: [
+    notifications: () => { if (cfg.quiet !== false && !/^notifications/.test(cfg.route || '')) return { unread: 3, alerts: ALERTS, items: [] }; const n = Date.now(); return { unread: 3, alerts: ALERTS, items: [
+      { id: 'n8', type: 'week', abs: 21480, pct: 1.7, currency: 'CZK', best: { sym: 'NVDA', pct: 6.2 }, worst: { sym: 'TSLA', pct: -3.1 }, time: n - 8 * 60e3, read: false },
+      { id: 'n9', type: 'note', ticker: 'AAPL_US_EQ', sym: 'AAPL', name: 'Apple Inc', text: 'Rozhodnout, jestli dokoupit po výsledcích', time: n - 15 * 60e3, read: false },
       { id: 'n1', type: 'alert', rule: 'day', ticker: 'NVDA_US_EQ', sym: 'NVDA', name: 'NVIDIA Corp', pct: 3.4, threshold: 3, price: 145.2, currency: 'USD', time: n - 20 * 60e3, read: false },
       { id: 'n5', type: 'alert', rule: 'above', ticker: 'NVDA_US_EQ', sym: 'NVDA', name: 'NVIDIA Corp', level: 140, price: 141.3, currency: 'USD', time: n - 50 * 60e3, read: false },
       { id: 'n6', type: 'alert', rule: 'loss', ticker: 'TSLA_US_EQ', sym: 'TSLA', name: 'Tesla Inc', pct: -10.4, threshold: 10, avg: 241.3, price: 216.2, currency: 'USD', time: n - 3 * 3600e3, read: true },
@@ -242,7 +246,7 @@
       { id: 'n3', type: 'event', event: 'earnings', when: 'today', ticker: 'AAPL_US_EQ', sym: 'AAPL', name: 'Apple Inc', time: n - 5 * 3600e3, read: false },
       { id: 'n4', type: 'news', ticker: 'CEZ_CZ_EQ', sym: 'CEZ', title: 'ČEZ raises dividend outlook for next year', publisher: 'Patria', url: 'https://x', time: n - 30 * 3600e3, read: true }] }; },
     setAlert: a => { if (a.clear) delete ALERTS[a.ticker]; else ALERTS[a.ticker] = { ...(ALERTS[a.ticker] || {}), sym: a.sym, name: a.name, cur: a.cur || 'USD', rules: a.rules || { ...((ALERTS[a.ticker] || {}).rules || {}), day: a.pct }, state: {} }; return ALERTS[a.ticker] || null; }, notifRead: () => true, checkNow: () => ({}), openNews: () => true,
-    tax: a => ({ year: a.year, currency: 'CZK', years: [2026, 2025, 2024, 2023],
+    tax: a => ({ year: a.year, currency: 'CZK', account: cfg.eur ? 'EUR' : 'CZK', rate: cfg.eur ? { rate: 24.66, exact: a.year < 2026 } : { rate: 1, exact: true }, years: [2026, 2025, 2024, 2023],
       sales: { gross: 184500, valueTest: false, valueLimit: 100000, timeCap: a.year === 2025 ? 40e6 : null, timeExemptProceeds: 96000, taxProceeds: 88500, taxCost: 71200, profit: 17300, taxBase: 17300, unknownCost: false,
         rows: [{ time: now - 40 * DAY, ticker: 'AAPL_US_EQ', sym: 'AAPL', qty: 10, days: 1210, proceeds: 96000, pl: 41000, status: 'time' },
           { time: now - 40 * DAY, ticker: 'AAPL_US_EQ', sym: 'AAPL', qty: 5, days: 420, proceeds: 48000, pl: 9800, status: 'taxable' },
@@ -252,6 +256,8 @@
         { country: 'DE', rate: .26375, net: 2210, gross: 3000, withheld: 790, credit: 450, czTax: 0, count: 2 },
         { country: 'CZ', rate: .15, net: 3100, gross: 3647, withheld: 547, credit: 547, czTax: 0, count: 1, domestic: true }] },
       interest: 412.6, soon: [{ ticker: 'MSFT_US_EQ', sym: 'MSFT', qty: 12, buyTime: now - 1000 * DAY, freeFrom: now + 95 * DAY, gain: 18400 }, { ticker: 'VWCEd_EQ', sym: 'VWCE', qty: 300, buyTime: now - 900 * DAY, freeFrom: now + 195 * DAY, gain: 9100 }] }),
-    requestExport: () => ({ id: 10 }), download: () => ({ saved: true }), sync: () => true, retry: () => true, wipe: () => true
+    requestExport: () => ({ id: 10 }), download: () => ({ saved: true }), sync: () => true, taxCsv: () => ({ saved: true }), savePng: a => { window.__png = a.data; return { saved: true }; },
+    benchmarks: () => [['world', 'MSCI World'], ['all', 'FTSE All-World'], ['sp500', 'S&P 500'], ['ndx', 'Nasdaq-100'], ['stoxx', 'EURO STOXX 50']].map(([key, name]) => ({ key, name })),
+    analysis: a => (cfg.data ? cfg.data.analysis[a.range] || cfg.data.analysis.ALL : null), forecast: () => cfg.data && cfg.data.forecast, exposure: () => cfg.data && cfg.data.exposure, retry: () => true, wipe: () => true
   };
 })();

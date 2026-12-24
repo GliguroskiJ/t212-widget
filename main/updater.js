@@ -11,6 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const EventEmitter = require('events');
 const { spawn, execFile } = require('child_process');
+const { timedFetch } = require('./net');
 
 const REPO = 'GliguroskiJ/t212-widget';
 // Test hooks (fake servers) — honoured only in plain Node tests and `electron script.js` dev runs,
@@ -75,11 +76,18 @@ class UpdateError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
+const STALL = 60e3;
+function stalled(p, ms) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('the download stopped')), ms); })]).finally(() => clearTimeout(t));
+}
+
 class Updater extends EventEmitter {
   constructor({ version, fetchImpl, getToken = () => null, platform = process.platform, arch = process.arch, tmpDir = os.tmpdir(), repo = REPO }) {
     super();
     this.version = version;
     this.fetch = fetchImpl || fetch;
+    this.api = timedFetch(this.fetch);          // short calls get a time limit; the download has its own (no data for 60 s)
     this.getToken = getToken;
     this.platform = platform;
     this.arch = arch;
@@ -103,7 +111,7 @@ class Updater extends EventEmitter {
     if (this.state.status === 'downloading') return this.state;
     this.set({ status: 'checking', error: null });
     try {
-      const r = await this.fetch(`${apiBase()}/repos/${this.repo}/releases/latest`, { headers: this.headers({ Accept: 'application/vnd.github+json' }) });
+      const r = await this.api(`${apiBase()}/repos/${this.repo}/releases/latest`, { headers: this.headers({ Accept: 'application/vnd.github+json' }) });
       if (r.status === 404) {
         throw new UpdateError('notfound', this.getToken()
           ? 'No published release found (or the token cannot see the repository).'
@@ -135,7 +143,7 @@ class Updater extends EventEmitter {
   async changesSince(latestRel, latest) {
     let rels = [latestRel];
     try {
-      const r = await this.fetch(`${apiBase()}/repos/${this.repo}/releases?per_page=30`, { headers: this.headers({ Accept: 'application/vnd.github+json' }) });
+      const r = await this.api(`${apiBase()}/repos/${this.repo}/releases?per_page=30`, { headers: this.headers({ Accept: 'application/vnd.github+json' }) });
       if (r.ok) { const list = await r.json(); if (Array.isArray(list) && list.length) rels = list; }
     } catch {}
     const seen = new Set();
@@ -174,7 +182,7 @@ class Updater extends EventEmitter {
       let got = 0, lastEmit = 0;
       const reader = r.body.getReader();
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await stalled(reader.read(), STALL);
         if (done) break;
         const buf = Buffer.from(value);
         hash.update(buf);

@@ -1,18 +1,18 @@
 // The update window: same card, background, colour and text as the widget.
 import { render } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
-import { applyTheme, applyMotion, ditheredBg, UP, DOWN } from './shared.js';
+import { applyTheme, applyMotion, ditheredBg, onSystemTheme, UP, DOWN } from './shared.js';
 import { t, setLang, lang } from './i18n.js';
 import { updErr, BLOCKER } from './updtext.js';
 import { Tile } from './ui.jsx';
 
 const api = window.api;
-const F = "'Inter',sans-serif";
+const F = 'var(--font)';
 const W = 480, H = 400;
 
 
 const Eyebrow = ({ children }) => (
-  <span style={`font:400 9.5px/1 ${F};letter-spacing:.13em;text-transform:uppercase;color:var(--color-neutral-600)`}>{children}</span>
+  <h2 style={`font:600 13px/1 ${F};color:var(--color-neutral-300);margin:18px 0 0`}>{children}</h2>
 );
 const Spinner = () => (
   <span style="width:16px;height:16px;border-radius:50%;border:1.5px solid var(--color-accent-500);border-top-color:transparent;animation:nspin .9s linear infinite;box-sizing:border-box;flex:none"></span>
@@ -45,11 +45,10 @@ function Body({ d, u }) {
     const blocked = d.blocker && BLOCKER[d.blocker];
     return (
       <>
-        <Eyebrow>{t('New version')}</Eyebrow>
-        <span style={`font:300 22px/1.15 ${F};letter-spacing:-.02em;color:var(--color-neutral-100);margin-top:8px`}>{t('Version {v} is ready', { v: d.latest })}</span>
-        <span style={`font:400 12px/1.5 ${F};color:var(--color-neutral-400);margin-top:6px`}>
+        <span style={`font:620 25px/1.15 ${F};letter-spacing:-.025em;color:var(--color-neutral-100)`}>{t('Version {v} is ready', { v: d.latest })}</span>
+        <span style={`font:450 13px/1.5 ${F};color:var(--color-neutral-400);margin-top:7px`}>
           {blocked ? t('You have {c}.', { c: d.current }) : t('You have {c} · the widget restarts by itself after installing.', { c: d.current })}</span>
-        <Eyebrow><span style="display:block;margin-top:16px">{t('What’s new')}</span></Eyebrow>
+        <Eyebrow>{t('What’s new')}</Eyebrow>
         <Changes d={d} />
         {blocked && <div style={`display:flex;gap:8px;align-items:flex-start;margin-top:10px;font:400 11.5px/1.45 ${F};color:var(--color-neutral-300)`}>
           <i class="ph ph-info" style="font-size:14px;color:var(--color-accent-400);flex:none;margin-top:1px"></i><span>{t(blocked)}</span></div>}
@@ -67,17 +66,16 @@ function Body({ d, u }) {
     const dl = d.mode === 'downloading';
     return (
       <>
-        <Eyebrow>{dl ? t('Downloading') : t('Installing')}</Eyebrow>
-        <span style={`font:300 22px/1.15 ${F};letter-spacing:-.02em;color:var(--color-neutral-100);margin-top:8px`}>{t('T212 Widget {v}', { v: d.latest })}</span>
-        <span style={`font:400 12px/1.5 ${F};color:var(--color-neutral-400);margin-top:6px`}>
+        <span style={`font:620 25px/1.15 ${F};letter-spacing:-.025em;color:var(--color-neutral-100)`}>{t('T212 Widget {v}', { v: d.latest })}</span>
+        <span style={`font:450 13px/1.5 ${F};color:var(--color-neutral-400);margin-top:7px`}>
           {dl ? t('The file is checked against the release before anything is installed.') : t('The widget closes and starts again in a moment.')}</span>
         <span style="flex:1"></span>
         <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px">
-          {dl ? <span style={`font:300 30px/1 ${F};letter-spacing:-.03em;color:var(--color-neutral-100);font-variant-numeric:tabular-nums`}>{pct}<span style="font-size:15px;color:var(--color-neutral-500)"> %</span></span>
+          {dl ? <span style={`font:560 30px/1 ${F};letter-spacing:-.03em;color:var(--color-neutral-100);font-variant-numeric:tabular-nums`}>{pct}<span style="font-size:15px;color:var(--color-neutral-500)"> %</span></span>
             : <span style="display:flex;align-items:center;gap:10px"><Spinner /><span style={`font:400 12.5px/1 ${F};color:var(--color-neutral-300)`}>{t('Installing…')}</span></span>}
         </div>
-        <div style="height:4px;border-radius:2px;background:rgba(var(--ink-rgb),.08);overflow:hidden">
-          <div class={dl ? '' : 'indet'} style={`height:100%;width:${dl ? pct : 35}%;border-radius:2px;background:linear-gradient(to right,var(--color-accent-700),var(--color-accent-400));box-shadow:0 0 10px rgba(var(--acc-rgb),.5);transition:width .3s ease`}></div>
+        <div style="height:6px;border-radius:3px;background:rgba(var(--ink-rgb),.08);overflow:hidden">
+          <div class={dl ? '' : 'indet'} style={`height:100%;width:${dl ? pct : 35}%;border-radius:3px;background:var(--color-accent-400);transition:width .3s ease`}></div>
         </div>
       </>
     );
@@ -85,11 +83,10 @@ function Body({ d, u }) {
   if (d.mode === 'uptodate') {
     return (
       <>
-        <Eyebrow>{t('Updates')}</Eyebrow>
         <div style="display:flex;align-items:center;gap:12px;margin-top:14px">
           <i class="ph ph-check-circle" style={`font-size:30px;color:${UP}`}></i>
           <div style="display:flex;flex-direction:column;gap:5px">
-            <span style={`font:300 21px/1.15 ${F};letter-spacing:-.02em;color:var(--color-neutral-100)`}>{t('You have the latest version')}</span>
+            <span style={`font:560 21px/1.15 ${F};letter-spacing:-.02em;color:var(--color-neutral-100)`}>{t('You have the latest version')}</span>
             <span style={`font:400 12px/1.4 ${F};color:var(--color-neutral-400)`}>{t('T212 Widget {v} is up to date.', { v: d.current })}</span>
           </div>
         </div>
@@ -102,11 +99,10 @@ function Body({ d, u }) {
   const launch = d.error && d.error.kind === 'launch';
   return (
     <>
-      <Eyebrow>{t('Updates')}</Eyebrow>
       <div style="display:flex;align-items:flex-start;gap:12px;margin-top:14px">
         <i class="ph ph-warning-circle" style={`font-size:28px;color:${DOWN};flex:none`}></i>
         <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
-          <span style={`font:300 20px/1.2 ${F};letter-spacing:-.02em;color:var(--color-neutral-100)`}>{d.phase === 'check' ? t('Couldn’t check for updates') : t('Update failed')}</span>
+          <span style={`font:560 20px/1.2 ${F};letter-spacing:-.02em;color:var(--color-neutral-100)`}>{d.phase === 'check' ? t('Couldn’t check for updates') : t('Update failed')}</span>
           <span style={`font:400 12px/1.5 ${F};color:var(--color-neutral-300)`}>{launch ? t('Windows did not allow the installer to start:') : updErr(d.error)}</span>
         </div>
       </div>
@@ -126,6 +122,8 @@ function App({ init, dlg }) {
   const [s, setS] = useState(init.settings);
   const [d, setD] = useState(dlg);
   const [u, setU] = useState(init.update);
+  const [, sysTick] = useState(0);
+  useEffect(() => onSystemTheme(() => sysTick(n => n + 1)), []);
   useEffect(() => { api.onSettings(setS); api.onUpdate(setU); api.onUpdateDialog(setD); }, []);
   applyTheme(s.theme, s.accent, s.tint, s.textColor, s.bgColor, s.bgColors);
   setLang(s.language || 'cs');
@@ -138,7 +136,7 @@ function App({ init, dlg }) {
   const busy = d.mode === 'downloading' || d.mode === 'installing';
   return (
     <div class="stage">
-      <div class="wg" style={`width:${W}px;height:${H}px;display:flex;flex-direction:column;background:url(${ditheredBg(s.theme, s.accent, s.tint || 0, W, H, 0.08, 0.4)}) 0 0/100% 100% no-repeat`}>
+      <div class="wg" style={`width:${W}px;height:${H}px;display:flex;flex-direction:column;background:url(${ditheredBg(s.theme, s.accent, s.tint || 0, W, H)}) 0 0/100% 100% no-repeat`}>
         <header class="titlebar" style="padding:18px 16px 0 22px">
           <Tile />
           <span style={`font:500 12.5px/1 ${F};color:var(--color-neutral-200)`}>T212 Widget</span>

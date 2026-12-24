@@ -13,6 +13,8 @@ const path = require('path');
 const { apiRequest, shortTicker, marketOf } = require('./t212');
 const { Limiter } = require('./limiter');
 const { candidates, searchIsin, chart, plausible } = require('./backfill');
+const { timedFetch, pool } = require('./net');
+const { curUnit } = require('./notify');
 
 const KINDS = {
   orders: { path: '/equity/history/orders', limit: 'hOrders', scope: 'History – orders' },
@@ -23,6 +25,8 @@ const PRICE_RANGES = { '1D': ['1d', '5m'], '1W': ['5d', '30m'], '1M': ['1mo', '1
 const PRICE_TTL = { '1D': 120e3, '1W': 600e3 };
 const DAY = 86400e3;
 // evenly thin a series to at most n points (keeps the last one)
+// unknown on either side → can't be told, passes
+const sameCurrency = (a, b) => !a || !b || curUnit(a)[0] === curUnit(b)[0];
 const thin = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
 const RESCAN = 45 * DAY;   // incremental sync re-reads this much recent history
 const YF_TYPES = ['EQUITY', 'ETF', 'INDEX', 'MUTUALFUND', 'CRYPTOCURRENCY', 'CURRENCY', 'FUTURE'];
@@ -37,6 +41,7 @@ function atomicWrite(file, data) {
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
+const STALE = new Error('account changed');
 const num = v => (v == null || v === '' || !isFinite(Number(v)) ? null : Number(v));
 const ts = v => { const t = Date.parse(v); return isFinite(t) ? t : null; };
 
@@ -144,7 +149,8 @@ class Library extends EventEmitter {
   constructor({ store, fetchImpl, dir, limiter, now }) {
     super();
     this.store = store;
-    this.fetch = fetchImpl || fetch;
+    this.fetch = timedFetch(fetchImpl || fetch);
+    this.epoch = 0;             // +1 whenever `data` is replaced: a sync that started earlier must not touch it
     this.now = now || Date.now;
     this.limiter = limiter || new Limiter();
     this.dir = dir || store.dir;
@@ -191,6 +197,7 @@ class Library extends EventEmitter {
     const acc = `${env}:${id}`;
     if (this.data.account === acc) return false;
     const fresh = !this.data.account;
+    this.epoch++;
     this.data = this.empty(acc);
     this.mem = { pending: null, pies: null, exports: null, prices: this.mem.prices, quotes: null };
     for (const k of Object.keys(this.status)) this.status[k] = { state: 'idle' };
@@ -199,6 +206,8 @@ class Library extends EventEmitter {
     return true;
   }
   reset() {
+    this.epoch++;
+    clearTimeout(this._saveT);
     this.data = this.empty(null);
     this.mem = { pending: null, pies: null, exports: null, prices: {}, quotes: null };
     for (const k of Object.keys(this.status)) this.status[k] = { state: 'idle' };
@@ -223,7 +232,10 @@ class Library extends EventEmitter {
     job.p = (async () => {
       while (job.want.length) {
         const k = job.want.shift();
+        const epoch = this.epoch;
         if (KINDS[k]) await this.syncKind(k);
+        // the account changed under our hands → everything again for the new one
+        if (epoch !== this.epoch) job.want = this.creds() ? Object.keys(KINDS) : [];
       }
     })().finally(() => { this.syncing = null; this.emitChange('sync-done'); });
     this.syncing = job;
@@ -232,6 +244,12 @@ class Library extends EventEmitter {
 
   async syncKind(kind) {
     const def = KINDS[kind];
+    const epoch = this.epoch;
+    const call = async p => {
+      const res = await this.call(def.limit, 'GET', p);
+      if (epoch !== this.epoch) throw STALE;
+      return res;
+    };
     const list = this.data[kind];
     const known = new Set(list.map(x => x.key));
     const st = this.status[kind] = { state: 'syncing', progress: list.length, at: this.now() };
@@ -259,7 +277,7 @@ class Library extends EventEmitter {
       let pages = 0;
       const firstEver = !this.data.complete[kind] && !this.data.cursor[kind] && !list.length;
       while (next) {
-        const res = await this.call(def.limit, 'GET', next);
+        const res = await call(next);
         const items = (res && res.items) || [];
         const { hitKnown } = add(items);
         pages++;
@@ -279,7 +297,7 @@ class Library extends EventEmitter {
       }
       // 2) the rest of an interrupted first download
       while (!this.data.complete[kind] && this.data.cursor[kind]) {
-        const res = await this.call(def.limit, 'GET', this.data.cursor[kind]);
+        const res = await call(this.data.cursor[kind]);
         add((res && res.items) || []);
         this.data.cursor[kind] = (res && res.nextPagePath) || null;
         if (!this.data.cursor[kind]) this.data.complete[kind] = true;
@@ -293,6 +311,7 @@ class Library extends EventEmitter {
       this.status[kind] = { state: 'done', at: this.now(), count: list.length, pages };
       this.save();
     } catch (e) {
+      if (epoch !== this.epoch) return;      // the answer belongs to the previous account
       this.fail(kind, e);
       this.save();
     }
@@ -346,6 +365,7 @@ class Library extends EventEmitter {
   // forget the downloaded history (Settings → Data); the next sync starts from scratch
   wipe() {
     const acc = this.data.account;
+    this.epoch++;
     this.data = this.empty(acc);
     for (const k of Object.keys(KINDS)) this.status[k] = { state: 'idle' };
     this.save();
@@ -695,12 +715,18 @@ class Library extends EventEmitter {
   }
 
   // ── price history from Yahoo Finance (the API has no candles) ──
+  // The symbol is remembered for good only when today's price confirmed it. Without a price (instruments sold long
+  // ago) the quote currency has to match and the answer lasts until the app closes: a wrong guess must not stay
+  // behind charts, quotes and alerts when the instrument is bought again.
   async resolveSymbol(ticker, isin, refPrice) {
     const h = this.store.history;
     h.symbols = h.symbols || {};
-    const cache = h.symbols;
+    const cache = h.symbols, guess = this.symbolGuess = this.symbolGuess || {};
     if (String(ticker).startsWith('yf:')) { const y = ticker.slice(3); return YF_SYMBOL.test(y) ? y : null; }
     if (cache[ticker]) return cache[ticker];
+    if (!refPrice && guess[ticker]) return guess[ticker];
+    const known = this.instrumentIndex()[ticker] || {}, traded = this.data.orders.find(o => o.ticker === ticker) || {};
+    const cur = known.currency || traded.instrCur;
     const list = candidates(ticker);
     const tried = new Set();
     for (const pass of [0, 1]) {
@@ -709,7 +735,10 @@ class Library extends EventEmitter {
         tried.add(sym);
         try {
           const c = await chart(this.fetch, sym, '5d', '1d');
-          if (c && plausible(c.last, refPrice)) { cache[ticker] = sym; this.store.saveHistorySoon && this.store.saveHistorySoon(); return sym; }
+          if (!c || !plausible(c.last, refPrice)) continue;
+          if (!refPrice) { if (!sameCurrency(c.meta.currency, cur)) continue; guess[ticker] = sym; return sym; }
+          cache[ticker] = sym; this.store.saveHistorySoon && this.store.saveHistorySoon();
+          return sym;
         } catch {}
       }
       if (pass === 0) list.push(...(await searchIsin(this.fetch, isin)));
@@ -774,6 +803,26 @@ class Library extends EventEmitter {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     return j && j.quoteSummary && j.quoteSummary.result && j.quoteSummary.result[0];
+  }
+
+  // what funds hold and which sector a stock is in (Yahoo), kept for 30 days in profiles.json
+  async profiles(positions) {
+    const { profile } = require('./insight');
+    const file = path.join(this.dir, 'profiles.json');
+    if (!this.prof) this.prof = readJson(file, null) || { by: {} };
+    const syms = {};
+    await pool(positions, 3, async p => { try { syms[p.ticker] = await this.resolveSymbol(p.ticker, p.isin, p.price); } catch {} });
+    const todo = [...new Set(Object.values(syms).filter(Boolean))].filter(s => { const o = this.prof.by[s]; return !o || this.now() - o.at > (o.none ? 3 : 30) * DAY; }).slice(0, 60);
+    let error = null, stop = false;
+    await pool(todo, 2, async s => {
+      if (stop) return;
+      try {
+        const r = profile(await this.quoteSummary(s, 'assetProfile,quoteType,topHoldings'));
+        this.prof.by[s] = r ? { at: this.now(), ...r } : { at: this.now(), none: true };
+      } catch (e) { error = String((e && e.message) || e); if (/session/.test(error)) stop = true; }
+    });
+    if (todo.length) { try { atomicWrite(file, JSON.stringify(this.prof)); } catch {} }
+    return { syms, by: this.prof.by, error };
   }
 
   calFile() { return path.join(this.dir, 'calendar.json'); }
@@ -874,7 +923,43 @@ class Library extends EventEmitter {
     if (!sym) return null;
     const age = this.now() - from;
     const range = age < 360 * DAY ? '1y' : age < 720 * DAY ? '2y' : age < 1800 * DAY ? '5y' : '10y';
-    try { const c = await chart(this.fetch, sym, range, '1d'); return c ? c.pts : null; } catch { return null; }
+    try { const c = await chart(this.fetch, sym, range, '1d'); if (c) this.noteSplits(sym, c.splits); return c ? c.pts : null; } catch { return null; }
+  }
+
+  // stock splits of an instrument [[time, ratio]], from Yahoo; kept for a week
+  noteSplits(sym, list) { this.splitCache = this.splitCache || {}; const o = this.splitCache[sym]; if (!o) this.splitCache[sym] = { at: this.now(), list, part: true }; }
+  async splits(ticker, isin, refPrice) {
+    const sym = await this.resolveSymbol(ticker, isin, refPrice);
+    if (!sym) return [];
+    this.splitCache = this.splitCache || {};
+    const c = this.splitCache[sym];
+    if (c && !c.part && this.now() - c.at < 7 * DAY) return c.list;
+    try {
+      const r = await chart(this.fetch, sym, '10y', '1mo');
+      if (r) { this.splitCache[sym] = { at: this.now(), list: r.splits }; return r.splits; }
+    } catch {}
+    return c ? c.list : [];
+  }
+
+  // daily closes of a benchmark converted to the account currency: [[t, price]]
+  async benchmark(sym, cur, account, from) {
+    this.benchCache = this.benchCache || {};
+    const key = sym + ':' + account;
+    const c = this.benchCache[key];
+    if (c && this.now() - c.at < 30 * 60e3 && c.from <= from) return c.pts;
+    const age = this.now() - from;
+    const range = age < 360 * DAY ? '1y' : age < 1800 * DAY ? '5y' : '10y';
+    const px = await chart(this.fetch, sym, range, '1d');
+    if (!px) return null;
+    let pts = px.pts;
+    if (cur !== account) {
+      const fx = await chart(this.fetch, `${cur}${account}=X`, range, '1d');
+      if (!fx) return null;
+      let i = 0;
+      pts = pts.map(([t, v]) => { while (i + 1 < fx.pts.length && fx.pts[i + 1][0] <= t) i++; return [t, v * fx.pts[i][1]]; });
+    }
+    this.benchCache[key] = { at: this.now(), pts, from };
+    return pts;
   }
 
   async dayQuote(sym) {
@@ -883,7 +968,7 @@ class Library extends EventEmitter {
     let q = null;
     try {
       const r = await chart(this.fetch, sym, '1d', '5m');
-      if (r && r.meta && r.meta.prevClose) q = { last: r.last, prevClose: r.meta.prevClose, dayHigh: r.meta.dayHigh, dayLow: r.meta.dayLow, currency: r.meta.currency, open: r.pts.length ? r.pts[0][1] : null, day: thin(r.pts.map(x => x[1]).filter(v => v != null), 80) };
+      if (r && r.meta && r.meta.prevClose) q = { last: r.last, at: r.at, prevClose: r.meta.prevClose, dayHigh: r.meta.dayHigh, dayLow: r.meta.dayLow, currency: r.meta.currency, open: r.pts.length ? r.pts[0][1] : null, day: thin(r.pts.map(x => x[1]).filter(v => v != null), 80) };
     } catch {}
     this.dayCache[sym] = { at: this.now(), q };
     return q;
@@ -926,15 +1011,14 @@ class Library extends EventEmitter {
     const m = this.mem.quotes;
     if (m && this.now() - m.at < 5 * 60e3 && positions.every(p => p.ticker in m.map)) return m.map;
     const map = {};
-    for (const p of positions) {
+    await pool(positions, 4, async p => {
       try {
         const sym = await this.resolveSymbol(p.ticker, p.isin, p.price);
-        if (!sym) { map[p.ticker] = null; continue; }
+        if (!sym) { map[p.ticker] = null; return; }
         const q = await this.dayQuote(sym);
-        map[p.ticker] = q ? { last: q.last, prevClose: q.prevClose, pct: (q.last / q.prevClose - 1) * 100, symbol: sym, currency: q.currency, open: q.open, day: q.day || null } : null;
+        map[p.ticker] = q ? { last: q.last, prevClose: q.prevClose, pct: (q.last / q.prevClose - 1) * 100, at: q.at || null, symbol: sym, currency: q.currency, open: q.open, day: q.day || null } : null;
       } catch { map[p.ticker] = null; }
-      await new Promise(r => setTimeout(r, 120));
-    }
+    });
     this.mem.quotes = { at: this.now(), map };
     return map;
   }

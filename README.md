@@ -1,37 +1,40 @@
 # T212 Widget
 
 Desktopový widget a aplikace pro Windows 10/11 a macOS, které čtou účet Trading 212 přes veřejné API (klíč + secret, **jen čtení**).
-Design: Nocturne, směr **1a · Glass slate** — widget i aplikace sdílí stejné komponenty, motiv, barvu i text.
+Widget i aplikace sdílí stejné komponenty, motiv, barvu i text.
 
-## Aplikace (od 1.8.0)
+## Aplikace
 Otevře se z tray (*Otevřít aplikaci*, dvojklik), z menu widgetu nebo druhým spuštěním programu. Nic neobjednává ani neruší.
-- **Přehled** — hodnota portfolia s grafem (vlastní období 1D–ALL, hover), hotovost, investováno, nerealizovaný/realizovaný zisk,
-  dividendy letos, čisté vklady, top pozice, alokace (pozice / měna / trh), dnešní pohyby, poslední aktivita.
-- **Pozice** — řaditelná tabulka (počet, průměrná cena, cena, dnes, hodnota, zisk, váha), filtr. Klik → **detail instrumentu**:
-  cenový graf z Yahoo Finance (1D–MAX) s čarou průměrné nákupní ceny, burza a obchodní hodiny, vaše obchody, dividendy, čekající příkazy.
-- **Aktivita** — obchody (poplatky, realizovaný zisk), dividendy (po měsících, největší plátci, výnos z nákladů), vklady a výběry.
-- **Příkazy** — čekající příkazy (jen zobrazení). **Koláče** — výsledek, cíl, složení aktuální vs. cílové. **Reporty** — CSV export z Trading 212 se stažením.
-- **Historie až do ALL** — po stažení obchodů a vkladů se graf portfolia dopočítá zpětně až k prvnímu obchodu (denní zavírací ceny z Yahoo, odhad).
-- **Tažení po grafu** (portfolio i instrument) ukáže změnu za vybrané období. Detail instrumentu: denní / 52týdenní / 5letá rozpětí, základní údaje, výkonnost 1T–5R.
-- **Pozadí**: Akryl, Plná barva, Přechod (2–3 vlastní barvy), Plán, Karbon (vykreslené v plném rozlišení).
-- **Nastavení** celé aplikace (Účet, Vzhled, Data, Systém) + záložka **Widget** jen pro widget. Hledání instrumentů: Ctrl/⌘ K.
+- **Přehled** — hodnota portfolia s velkým grafem (1D–ALL, tažením změna za výběr), hotovost, zisk, dividendy, čisté vklady, top pozice, alokace, dnešní pohyby, poslední aktivita.
+- **Pozice** → **detail instrumentu** — cena z Yahoo Finance (1D–MAX) s čarou průměrné nákupní ceny, rozpětí, obchody, dividendy, hlídání ceny, poznámka s připomínkou.
+- **Analýza** — *Výkonnost* proti indexu (časově i peněžně vážený výnos, propady, měsíce, „kdyby šly peníze do indexu“, uložení grafu jako obrázku jen s procenty),
+  *Složení* s obsahem fondů (sektory, firmy, měny, země), *Výhled dividend* na 12 měsíců, *Vyvážení* podle cílových vah (jen kalkulačka).
+- **Sledované, Novinky, Heatmapy, Kalendář, Oznámení** — instrumenty mimo portfolio, zprávy podle zdrojů, mapy indexů, výsledky a dividendy, připomínky a týdenní souhrn.
+- **Aktivita, Příkazy, Koláče, Reporty** — obchody, dividendy, vklady; čekající příkazy a koláče jen k zobrazení; CSV export z Trading 212.
+- **Daně** — podklad pro přiznání v ČR (FIFO, 3letý časový test, limit 100 000 Kč, zápočet daně z dividend, jednotný kurz, splity), export pro Excel. Není to daňové poradenství.
+- **Soukromí** — Ctrl/⌘ Shift H skryje všechny částky, procenta zůstanou.
+- **Klávesnice** — Ctrl/⌘ K hledání stránek, akcí a instrumentů, Ctrl/⌘ 1–9 stránky, Ctrl/⌘ , nastavení.
+- **Pozadí** — Studio, Denní světlo, Podle systému, Akryl, Plná barva, Přechod, Plán, Karbon; barva světla nahoře odpovídá dnešní změně.
 
 Potřebná oprávnění klíče: Account data, Portfolio; volitelně History – Orders / Dividends / Transactions, Orders – Read, Pies – Read, Metadata.
-Co klíč nemá, to se ukáže jen jako zamčená sekce. *Orders – Execute* a *Pies – Write* nezaškrtávejte.
+Co klíč nemá, to se ukáže jen jako zamčená sekce. *Orders – Execute* a *Pies – Write* nezaškrtávej.
 
 ## Build
 ```bash
 npm install
 npm run dist        # → dist/T212-Widget-Setup-<verze>.exe (NSIS, bez wine i na Linuxu)
 npm start           # vývojové spuštění (Electron)
-npm test            # test API klienta proti falešnému T212 serveru
+npm test            # všechny testy (falešný T212 server); npm test -- poller = jen vybrané
+node scripts/preview/shoot.js shots   # snímky UI se smyšlenými daty (potřebuje Playwright a npm run build:ui)
 ```
 
 ## Struktura
 - `main/` – Electron main process: okna, tray, autostart, nastavení, šifrované klíče (DPAPI), API poller, historie grafu
 - `main/library.js` – historie (inkrementální sync do `activity.json`), příkazy, koláče, metadata, reporty, ceny z Yahoo; `main/limiter.js` – limity API po endpointech
-- `src/` – UI (Preact): `widget.jsx`, `app.jsx` (okno aplikace), `ui.jsx` (sdílené komponenty), `settings-tabs.jsx`, `shared.js` (tokeny, motivy, grafy)
-- `static/` – HTML, Nocturne CSS, lokální fonty/ikony se kopírují do `app/` při buildu
+- `main/perf.js`, `insight.js`, `tax.js`, `splits.js`, `market.js` – výpočty bez závislostí (výnosy, složení a výhled, daně, splity, burzovní kalendář)
+- `src/` – UI (Preact): `widget.jsx`, `app.jsx` (okno aplikace), `pages/` (stránky), `kit.jsx` (stavební prvky okna), `ui.jsx` (prvky společné s widgetem),
+  `settings-tabs.jsx`, `shared.js` (motivy, barvy, čísla), `i18n.js` (čeština; test hlídá, že nic nechybí)
+- `static/` – HTML, CSS, lokální fonty/ikony se kopírují do `app/` při buildu
 - `scripts/` – build UI, ikona, afterPack (ikona exe přes resedit), testy, náhledy
 
 ## Data
@@ -51,7 +54,7 @@ npm test            # test API klienta proti falešnému T212 serveru
 - Testovací přepínače adres (`T212_BASE`, `T212_UPDATE_API`) fungují jen v testech, v nainstalované aplikaci se ignorují.
 - Okna: sandbox, contextIsolation, přísná CSP, žádná navigace ani nová okna; externí odkazy jen na trading212.com a github.com.
 - Aplikace volá jen čtecí endpointy (test to hlídá); jediný POST je žádost o CSV report. Data z API smí číst jen okno aplikace, metody jsou na whitelistu.
-  CSV se stahuje z předpodepsaného odkazu bez API klíče a ukládá jen tam, kam ho uložíte.
+  CSV se stahuje z předpodepsaného odkazu bez API klíče a ukládá jen tam, kam ho uložíš.
 - Aktualizace: instaluje se jen po potvrzení a jen soubor, jehož SHA-256 sedí s vydáním. Žádné přihlašovací údaje ke GitHubu aplikace nemá.
 
 ## Aktualizace
@@ -72,5 +75,7 @@ Stejná aplikace běží i na Macu: ikona v horní liště (klik = panel s widge
 volitelně i plovoucí widget na ploše. `npm run dist:mac` (na Linuxu vznikne .app, podepsat ad-hoc přes `rcodesign sign`).
 
 ## GitHub build
+`.github/workflows/ci.yml` — testy a build UI na každém pull requestu (Linux, Windows, macOS).
+
 `.github/workflows/build.yml` — po pushnutí tagu `vX.Y.Z` GitHub sestaví Windows instalátor i macOS aplikace
 (arm64 + x64, .zip a .dmg) a přiloží je k Release.

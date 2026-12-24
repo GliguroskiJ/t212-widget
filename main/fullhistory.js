@@ -5,9 +5,15 @@
 //   shares_i(t) = shares now − fills after t          cash(t) = cash now − cash movements after t
 //   NAV(t)      = cash(t) + Σ shares_i(t) × price_i(t) × fx_i
 // Prices are daily closes (Yahoo Finance); fx_i is the account-currency value of one price unit,
-// taken from today's position (or from the fills of positions already sold). FX moves over time
-// and stock splits are not modelled, so older points are estimates (they are flagged as such).
-// P/L(t) = NAV(t) − net deposits(t), shifted so that today's value matches Trading 212's P/L.
+// taken from today's position (or from the fills of positions already sold). FX moves over time are
+// not modelled, so older points are estimates (they are flagged as such). Splits are (see splits.js).
+// P/L(t) = NAV(t) − net deposits(t) − income(t), shifted so that today's value matches Trading 212's P/L. Income
+// (dividends, interest, minus account fees) stays out because Trading 212's P/L doesn't contain it either: rebuilt
+// and recorded points then mean the same and the line has no false step where one turns into the other.
+
+const { adjustOrders } = require('./splits');
+const { pool } = require('./net');
+const { INCOME, incomeOf } = require('./perf');
 
 const DAY = 86400e3;
 const snap = r => [1, 100, 0.01].reduce((best, k) => (Math.abs(Math.log(r / k)) < Math.abs(Math.log(r / best)) ? k : best), 1);
@@ -26,10 +32,18 @@ function priceAt(pts, t, idx) {
  * @param {Array} a.positions     raw positions from /equity/positions
  * @param {object} a.summary      raw account summary
  * @param {Function} a.prices     async (ticker, isin, refPrice, from) → [[t, close]] ascending or null
+ * @param {Function} a.splits     async (ticker, isin, refPrice) → [[t, ratio]] (optional)
  * @param {number} a.until        rebuild points strictly before this time
  * @returns {Promise<Array<[number, number, number, 1]>>}
  */
-async function rebuild({ orders, transactions, dividends, positions, summary, prices, until, now = Date.now() }) {
+async function rebuild({ orders, transactions, dividends, positions, summary, prices, splits, until, now = Date.now() }) {
+  if (splits) {
+    const by = {}, qty = {}, px = {};
+    for (const p of positions) if (p.instrument && p.instrument.ticker) { qty[p.instrument.ticker] = p.quantity || 0; px[p.instrument.ticker] = p.currentPrice; }
+    const seen = [...new Map(orders.filter(o => o.fillType === 'TRADE').map(o => [o.ticker, o])).values()];
+    await pool(seen, 3, async o => { try { by[o.ticker] = await splits(o.ticker, o.isin, px[o.ticker] || null); } catch {} });
+    orders = adjustOrders(orders, by, qty);
+  }
   const fills = orders.filter(o => o.fillType === 'TRADE' && o.qty > 0 && o.time && o.price > 0)
     .map(o => ({ t: o.time, tk: o.ticker, isin: o.isin, q: o.side === 'SELL' ? -o.qty : o.qty, val: Math.abs(o.value || 0), px: o.price }));
   const cash = [];
@@ -39,11 +53,9 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
     const a = x.amount || 0;
     if (x.type === 'DEPOSIT') cash.push({ t: x.time, d: Math.abs(a), dep: Math.abs(a) });
     else if (x.type === 'WITHDRAW') cash.push({ t: x.time, d: -Math.abs(a), dep: -Math.abs(a) });
-    else if (x.type === 'TRANSFER') cash.push({ t: x.time, d: a, dep: a });
-    else if (x.type === 'FEE') cash.push({ t: x.time, d: -Math.abs(a) });
-    else cash.push({ t: x.time, d: a });                       // interest
+    else if (!INCOME.includes(x.type)) cash.push({ t: x.time, d: a, dep: a });      // transfers and anything unknown
   }
-  for (const x of dividends) if (x.time) cash.push({ t: x.time, d: x.amount || 0 });
+  for (const [t, a] of incomeOf(dividends, transactions)) cash.push({ t, d: a, inc: a });
   if (!fills.length && !cash.length) return [];
   const start = Math.min(...fills.map(f => f.t), ...cash.map(c => c.t));
   const end = Math.min(until, now);
@@ -65,7 +77,7 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
   // per instrument: fx (account ccy per price unit) and daily closes in Trading 212's price unit
   const tickers = [...new Set([...fills.map(f => f.tk), ...Object.keys(held)])];
   const inst = {};
-  for (const tk of tickers) {
+  await pool(tickers, 3, async tk => {
     const fs = fills.filter(f => f.tk === tk).sort((a, b) => a.t - b.t);
     const h = held[tk];
     let fx = null;
@@ -86,7 +98,7 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
     // fallback prices: the last fill price (step line) — keeps sold positions roughly right
     const steps = fs.map(f => [f.t, f.px]);
     inst[tk] = { fx, pts, steps, qNow: h ? h.q : 0, fills: fs, idx: { i: 0 }, sidx: { i: 0 } };
-  }
+  });
 
   // daily sample times (end of each day), oldest first
   const times = [];
@@ -96,20 +108,19 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
 
   // replay backwards: totals of everything after time t
   const cashSorted = cash.slice().sort((a, b) => a.t - b.t);
-  const depTotal = cashSorted.reduce((a, c) => a + (c.dep || 0), 0);
   // prefix sums for speed
-  const cumD = [], cumDep = [];
+  const cumD = [], cumOwn = [];                                // own = deposits and income, everything that isn't P/L
   let s1 = 0, s2 = 0;
-  for (const c of cashSorted) { s1 += c.d; s2 += c.dep || 0; cumD.push(s1); cumDep.push(s2); }
+  for (const c of cashSorted) { s1 += c.d; s2 += (c.dep || 0) + (c.inc || 0); cumD.push(s1); cumOwn.push(s2); }
   const totD = s1;
   let ci = -1;
   const out = [];
   const navNow = totalValue;
-  const shift = plNow - (navNow - depTotal);
+  const shift = plNow - (navNow - s2);
   for (const t of times) {
     while (ci + 1 < cashSorted.length && cashSorted[ci + 1].t <= t) ci++;
     const doneD = ci >= 0 ? cumD[ci] : 0;
-    const doneDep = ci >= 0 ? cumDep[ci] : 0;
+    const doneOwn = ci >= 0 ? cumOwn[ci] : 0;
     const cashT = cashNow - (totD - doneD);
     let nav = cashT;
     for (const tk of tickers) {
@@ -122,7 +133,7 @@ async function rebuild({ orders, transactions, dividends, positions, summary, pr
       if (px == null) continue;
       nav += q * px * I.fx;
     }
-    out.push([t, nav, nav - doneDep + shift, 1]);
+    out.push([t, nav, nav - doneOwn + shift, 1]);
   }
   return out;
 }

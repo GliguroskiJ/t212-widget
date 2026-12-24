@@ -1,6 +1,5 @@
 import { t } from './i18n.js';
-// Shared tokens, theme switching and chart helpers (direction 1a · Glass slate)
-export const RAMP = ['#b5abfc', '#968ae0', '#796cbf', '#5d5294', '#423a6a', '#4b4f5e'];
+// Shared tokens, theme switching and chart helpers
 
 // ── colour maths (OKLCH) ─────────────────────────────────────
 const hex2rgb = h => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -59,7 +58,13 @@ export const ACCENT_PRESETS = [
 //   sheen  light falling from the top     mesh / grid / weave  pattern types
 // `glass` panes let the desktop through and get a little denser when tinted.
 // `lightBg` themes get dark text when the text colour is on Auto. `lift` = how far tint may raise a very dark base.
+// `studio` / `daylight` are neutral canvases lit by the mood light (see ditheredBg): green on a good day, rose on a bad one.
 export const THEMES = {
+  studio: { label: 'Studio', stops: [[21, 22, 25, 1], [13, 14, 16, 1]], edge: '0 0 0 1px rgba(255,255,255,.09),0 18px 44px rgba(0,0,0,.5)', hairWhite: .16, ink: '#eff0f2', up: '#4cd39b', down: '#ff7b86', mood: .2,
+    layers: [{ type: 'grain', a: .006 }, { type: 'rim', a: .09 }] },
+  daylight: { label: 'Daylight', stops: [[250, 250, 251, 1], [238, 239, 242, 1]], lightBg: true, edge: '0 0 0 1px rgba(20,22,30,.10),0 18px 44px rgba(20,22,30,.22)', hairWhite: .8, ink: '#17191e', up: '#077648', down: '#bf2a3e', mood: .16,
+    layers: [{ type: 'rim', a: .7 }] },
+  system: { label: 'Like the system', system: true },
   acrylic: { label: 'Acrylic', stops: [[48, 51, 72, .88], [22, 24, 38, .94]], edge: '0 0 0 1px rgba(233,233,237,.10),0 10px 30px rgba(0,0,0,.55)', hair: .5,
     layers: [{ type: 'blob', cx: .02, cy: -.18, r: .95, hue: 0, a: .2 }, { type: 'streak', pos: .3, width: .12, a: .045 }, { type: 'grain', a: .012 },
       { type: 'shade', stop: .55, a: .18 }, { type: 'rim', a: .2 }] },
@@ -91,17 +96,23 @@ export function setCustomBg(color, colors) {
 }
 const mixRgb = (a, b, k = .5) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 
+// 'system' follows Windows / macOS (Electron passes it on through prefers-color-scheme)
+const sysQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+export const systemLight = () => !!(sysQuery && sysQuery.matches);
+export function onSystemTheme(fn) { if (!sysQuery) return () => {}; sysQuery.addEventListener('change', fn); return () => sysQuery.removeEventListener('change', fn); }
+
 // the full definition of a background type (solid / gradient are built from the user's colours)
 export function themeDef(key) {
   if (LEGACY_THEMES[key]) key = LEGACY_THEMES[key][0];
-  const base = THEMES[key] || THEMES.acrylic;
+  if (key === 'system') key = systemLight() ? 'daylight' : 'studio';
+  const base = THEMES[key] || THEMES.studio;
   if (base.custom === 'solid') {
     const c = hex2rgb(CUSTOM.color);
     const [L, C, H] = rgb2oklch(c);
     const light = L > 0.62;
     const top = oklch2rgb(Math.min(1, L + (light ? 0.015 : 0.035)), C, H);
     return { ...base, stops: [[...top, 1], [...c, 1]], lightBg: light, fixed: true,
-      edge: light ? '0 0 0 1px rgba(20,22,40,.14),0 12px 30px rgba(0,0,0,.28)' : '0 0 0 1px rgba(233,233,237,.10),0 10px 28px rgba(0,0,0,.55)',
+      edge: light ? '0 0 0 1px rgba(20,22,40,.14),0 16px 40px rgba(0,0,0,.24)' : '0 0 0 1px rgba(233,233,237,.10),0 10px 28px rgba(0,0,0,.55)',
       hairWhite: light ? .5 : .16, layers: [{ type: 'grain', a: .006 }, { type: 'rim', a: light ? .6 : .12 }] };
   }
   if (base.custom === 'gradient') {
@@ -111,7 +122,7 @@ export function themeDef(key) {
     const light = avgL > 0.68;
     const dark = mixRgb(cs[0], [8, 9, 14], .55);
     return { ...base, stops: [[...dark, 1]], lightBg: light, fixed: true,
-      edge: light ? '0 0 0 1px rgba(20,22,40,.14),0 12px 30px rgba(0,0,0,.28)' : '0 0 0 1px rgba(233,233,237,.10),0 12px 34px rgba(0,0,0,.55)',
+      edge: light ? '0 0 0 1px rgba(20,22,40,.14),0 16px 40px rgba(0,0,0,.24)' : '0 0 0 1px rgba(233,233,237,.10),0 12px 34px rgba(0,0,0,.55)',
       hairWhite: .3, layers: [{ type: 'mesh', rgb: corners, a: .96 }, { type: 'blob', cx: .1, cy: -.15, r: .7, rgb: [255, 255, 255], a: light ? .1 : .06 },
         { type: 'grain', a: .01 }, { type: 'shade', stop: .45, a: light ? .05 : .22 }, { type: 'rim', a: .16 }] };
   }
@@ -168,7 +179,7 @@ const BASE_N_LCH = BASE_NEUTRAL.map(h => rgb2oklch(hex2rgb(h)));
 const L_TEXT = rgb2oklch(hex2rgb('#e9e9ed'))[0], L_900 = BASE_N_LCH[8][0];
 
 export function resolveText(textColor, themeKey) {
-  if (!textColor || textColor === 'auto') return themeDef(themeKey).lightBg ? '#1c1f2e' : '#e9e9ed';
+  if (!textColor || textColor === 'auto') { const t = themeDef(themeKey); return t.ink || (t.lightBg ? '#1c1f2e' : '#e9e9ed'); }
   return /^#[0-9a-f]{6}$/i.test(textColor) ? textColor.toLowerCase() : '#e9e9ed';
 }
 // neutral ramp for any text colour: 100 = most prominent … 900 = closest to the background
@@ -185,8 +196,8 @@ export function textRamp(hex) {
 }
 
 // P/L colours — darker on light backgrounds so they stay readable
-export let UP = '#74c69a';
-export let DOWN = '#e0777d';
+export let UP = '#4cd39b';
+export let DOWN = '#ff7b86';
 
 export function applyTheme(key, accent = DEFAULT_ACCENT, tint = 0, textColor = 'auto', bgColor, bgColors) {
   setCustomBg(bgColor, bgColors);
@@ -201,7 +212,7 @@ export function applyTheme(key, accent = DEFAULT_ACCENT, tint = 0, textColor = '
   // dark text ⇒ a dark accent shade for text/borders (ramp is reversed: [0] darkest … [8] lightest)
   // buttons, links and borders use --color-accent: keep it readable whatever colour was picked
   // (a black accent on a dark card or a white one on a light card would disappear)
-  const [aL, aC, aH] = rgb2oklch(hex2rgb(acc));
+  const [, aC, aH] = rgb2oklch(hex2rgb(acc));
   // judged against the background itself, so an odd text-colour choice can't hide the buttons
   let accUi = dark ? ramp[2] : acc;
   const uiL = rgb2oklch(hex2rgb(accUi))[0];
@@ -213,9 +224,14 @@ export function applyTheme(key, accent = DEFAULT_ACCENT, tint = 0, textColor = '
   s.setProperty('--color-text', text);
   s.setProperty('--ink-rgb', hex2rgb(text).join(','));
   s.setProperty('--color-divider', `rgba(${hex2rgb(text).join(',')},.16)`);
-  UP = dark ? '#23875a' : '#74c69a';
-  DOWN = dark ? '#c23f4b' : '#e0777d';
+  UP = dark ? '#077648' : t.up && !t.lightBg ? t.up : '#5fd0a0';
+  DOWN = dark ? '#bf2a3e' : t.down && !t.lightBg ? t.down : '#f0808a';
+  s.setProperty('--up', UP);
+  s.setProperty('--down', DOWN);
+  s.setProperty('color-scheme', dark ? 'light' : 'dark');
   s.setProperty('--wg-bg', t.bg);
+  s.setProperty('--wg-solid', `rgb(${t.raw[0].slice(0, 3).join(',')})`);
+  s.setProperty('--up-strong', dark ? '#4cd39b' : '#12a06a');     // on the inverted app mark
   s.setProperty('--wg-edge', t.edge);
   // opaque surface for popovers + inputs that follows background type, colour and text
   const m = t.raw[0];
@@ -231,6 +247,10 @@ export function applyTheme(key, accent = DEFAULT_ACCENT, tint = 0, textColor = '
   if (!dark && t.lightBg) menu = [34, 36, 50];                   // light text on a light theme: use a dark menu
   s.setProperty('--menu-bg', `rgb(${menu.join(',')})`);
   s.setProperty('--color-surface', `rgb(${menu.join(',')})`);
+  s.setProperty('--menu-solid', `rgb(${menu.join(',')})`);
+  s.setProperty('--cat-ink', dark ? '52%' : '100%');
+  s.setProperty('--on-ink', dark ? '#ffffff' : '#101114');      // text on a solid neutral-100 button
+  s.setProperty('--caret', `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='${dark ? '#6b6e78' : '#8d909b'}' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 4.5 6 8l3.5-3.5'/></svg>`)}")`);
   s.setProperty('--menu-edge', `rgba(${hex2rgb(text).join(',')},.16)`);
   const hairC = t.hair ? (t.soft ? `color-mix(in srgb, ${ramp[1]} ${t.hair * 100}%, transparent)` : `rgba(${hex2rgb(acc).join(',')},${t.hair})`) : `rgba(255,255,255,${t.hairWhite || .18})`;
   s.setProperty('--wg-hair', `linear-gradient(to right,transparent,${hairC},transparent)`);
@@ -247,16 +267,21 @@ export function applyMotion(m) {
 // up as diagonal bands; baking the gradient into an image removes them.
 const bgCache = new Map();
 export function ditheredBg(key, accent, tint, w, h, overlayAlpha = 0, overlayStop = 0.45, opts = {}) {
-  const id = [key, accent, tint, w, h, overlayAlpha, overlayStop, opts.noRim ? 1 : 0, CUSTOM.color, CUSTOM.colors.join()].join('|');
+  if (key === 'system') key = systemLight() ? 'daylight' : 'studio';
+  const id = [key, accent, tint, w, h, overlayAlpha, overlayStop, opts.noRim ? 1 : 0, opts.mood ? opts.mood.color + opts.mood.level : '', opts.radius || 0, CUSTOM.color, CUSTOM.colors.join()].join('|');
   if (bgCache.has(id)) return bgCache.get(id);
   const t = themeCss(key, accent, tint);
   const a0 = t.raw[0], a1 = t.raw[1] || t.raw[0];
   const acc = hex2rgb(accHex(accent));
-  const [aL, aC, aH] = rgb2oklch(acc);
+  const [, aC, aH] = rgb2oklch(acc);
   const achrom = aC < 0.03;
   const hueRgb = (off, L = 0.62, C = Math.max(0.09, aC)) => oklch2rgb(L, achrom ? 0 : C, (aH + off + 360) % 360);
-  const layers = (t.layers || []).filter(l => !(opts.noRim && l.type === 'rim')).map(l => {
+  // mood light: { color, level 0–1 } from the change of the shown period, falls from the top right corner
+  const mood = opts.mood && opts.mood.level > 0
+    ? [{ type: 'blob', cx: .78, cy: -.22, r: .78, mood: opts.mood.color, a: (t.mood || .1) * (.45 + .55 * opts.mood.level) }, { type: 'blob', cx: .1, cy: -.3, r: .5, mood: opts.mood.color, a: (t.mood || .1) * .35 }] : [];
+  const layers = mood.concat(t.layers || []).filter(l => !(opts.noRim && l.type === 'rim')).map(l => {
     if (l.type === 'mesh' && l.rgb) return { ...l, cols: l.rgb };
+    if (l.type === 'blob' && l.mood) return { ...l, col: hex2rgb(l.mood) };
     if (l.type === 'blob') return { ...l, col: l.rgb || (l.light ? hueRgb(l.hue || 0, 0.82, Math.max(0.06, aC * 0.8)) : hueRgb(l.hue || 0)) };
     if (l.type === 'mesh') return { ...l, cols: l.hues.map(o => oklch2rgb(l.l, l.c, (aH + o + 360) % 360)) };
     return l;
@@ -275,8 +300,8 @@ export function ditheredBg(key, accent, tint, w, h, overlayAlpha = 0, overlaySto
   const dith = () => rnd() - rnd();                     // triangular, ±1 LSB
   let gseed = 7654321;                                  // separate stream for grain, so dither stays independent
   const grnd = () => { gseed = (gseed * 22695477 + 1) >>> 0; return gseed / 4294967296; };
-  // signed distance to the card's rounded rectangle (radius 8 px, as .wg in app.css)
-  const R = 8, hw = w / 2 - R, hh = h / 2 - R;
+  // signed distance to the card's rounded rectangle (radius 22 px, as .wg in app.css; small previews pass their own)
+  const R = opts.radius || 22, hw = w / 2 - R, hh = h / 2 - R;
   const edgeDist = (x, y) => {
     const qx = Math.abs(x - w / 2) - hw, qy = Math.abs(y - h / 2) - hh;
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R;
@@ -354,9 +379,18 @@ export function ditheredBg(key, accent, tint, w, h, overlayAlpha = 0, overlaySto
   return url;
 }
 
+// strength of the mood light from the change in %: 0.25–1 in four steps, so the picture isn't redrawn on every tick
+export function moodOf(pct, closed) {
+  if (pct == null || !isFinite(pct) || Math.abs(pct) < 0.005) return null;
+  const level = Math.ceil(Math.min(1, Math.abs(pct) / 3) * 4) / 4;
+  return { color: pct >= 0 ? UP : DOWN, level: closed ? .25 : level };
+}
+
 // ── number formatting ────────────────────────────────────────
 const nfCache = {};
-export function makeFmt(numberFormat) {
+// `f` formats any number; `f.m` / `f.ms` are for amounts of money and turn into dots while amounts are hidden
+export const MASK = '••••';
+export function makeFmt(numberFormat, hide = false) {
   const loc = numberFormat === 'cs' ? 'cs-CZ' : 'en-US';
   const dec = numberFormat === 'cs' ? ',' : '.';
   const f = (n, d = 0) => {
@@ -365,8 +399,12 @@ export function makeFmt(numberFormat) {
     return nfCache[k].format(n == null || isNaN(n) ? 0 : n);
   };
   f.dec = dec;
-  f.signed = (n, d = 0) => (n >= 0 ? '+' : '') + f(n, d);
+  f.signed = (n, d = 0) => (n >= 0 ? '+' : '−') + f(Math.abs(n), d);
+  f.hide = hide;
+  f.m = (n, d = 0) => (hide ? MASK : f(n, d));
+  f.ms = (n, d = 0) => (hide ? (n >= 0 ? '+' : '−') + MASK : f.signed(n, d));
   f.split = v => {
+    if (hide) return { int: MASK, dec: '' };
     const whole = Math.trunc(v);
     let cents = Math.round(Math.abs(v - whole) * 100);
     let w = whole;
@@ -394,7 +432,7 @@ export function hhmm(ts) {
 }
 
 // ── chart geometry ───────────────────────────────────────────
-export function pts(series, w, h, pad) {
+function pts(series, w, h, pad) {
   const s = series && series.length ? series : [0, 0];
   const arr = s.length === 1 ? [s[0], s[0]] : s;
   const min = Math.min(...arr), max = Math.max(...arr), r = max - min;
@@ -406,13 +444,15 @@ export function pts(series, w, h, pad) {
 export function linePath(series, w, h, pad) {
   return pts(series, w, h, pad).map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
 }
-export function areaPath(series, w, h, pad) {
-  return linePath(series, w, h, pad) + ' L' + w + ' ' + h + ' L0 ' + h + ' Z';
-}
-export function lastPt(series, w, h, pad) {
-  const p = pts(series, w, h, pad);
-  return p[p.length - 1];
-}
 
 export const tint = c => `color-mix(in srgb, ${c} 15%, transparent)`;
-export const glow = c => `color-mix(in srgb, ${c} 40%, transparent)`;
+
+// distinct colours for charts and allocation (not tied to the accent, so slices are easy to tell apart)
+export const CAT = ['#8b9cff', '#5fd4b0', '#f5b85c', '#f2789f', '#b48cff', '#4fc3e8', '#e8875a', '#a8d672'];
+
+// the same colours for text: darker on a light background (--cat-ink), so they can be read
+export const inkOf = c => `color-mix(in srgb,${c} var(--cat-ink,100%),var(--color-neutral-100))`;
+
+export const OTHER = '#5a5e6e';
+
+export const catColor = i => CAT[i % CAT.length];

@@ -10,8 +10,8 @@
 //   Trading 212's API gives the net amount, so withholding is estimated from the issuer's country.
 //   Czech companies' dividends are taxed at source in CZ (final) and don't go into the return.
 // Interest on cash (§8) is listed as received.
-// Amounts are Trading 212's account-currency values; the law wants ČNB rates (daily or the annual
-// "jednotný kurz"), so a CZK account gives close but not identical figures.
+// Amounts are Trading 212's account-currency values. A CZK account gives close but not identical figures to
+// ČNB rates; other account currencies are converted with the tax office's yearly "jednotný kurz" (RATES).
 
 const DAY = 86400e3;
 const VALUE_LIMIT = 100000;
@@ -20,6 +20,23 @@ const CZ_RATE = 0.15;
 // usual withholding on dividends paid to a Czech resident (treaty / domestic rates, typical case)
 const WHT = { US: 0.15, GB: 0, IE: 0, DE: 0.26375, FR: 0.128, NL: 0.15, ES: 0.19, IT: 0.26, CH: 0.35, CA: 0.25, AT: 0.275, BE: 0.30,
   DK: 0.27, SE: 0.30, NO: 0.25, FI: 0.35, PT: 0.25, PL: 0.19, JP: 0.15, AU: 0.15, HK: 0, LU: 0.15, CZ: 0.15 };
+
+// "Jednotný kurz" per tax year, CZK for 1 unit (Pokyny GFŘ-D-54, D-60, D-63, D-66 and D-75). The rate of a year is
+// published in January of the next one, so the current year uses the last known rate and is marked as provisional.
+const RATES = {
+  2021: { EUR: 25.65, USD: 21.72, GBP: 29.88, CHF: 23.76, PLN: 5.61 },
+  2022: { EUR: 24.54, USD: 23.41, GBP: 28.72, CHF: 24.51, PLN: 5.24 },
+  2023: { EUR: 23.97, USD: 22.14, GBP: 27.59, CHF: 24.69, PLN: 5.31 },
+  2024: { EUR: 25.16, USD: 23.28, GBP: 29.78, CHF: 26.40, PLN: 5.85 },
+  2025: { EUR: 24.66, USD: 21.84, GBP: 28.80, CHF: 26.33, PLN: 5.82 }
+};
+const RATE_YEARS = Object.keys(RATES).map(Number);
+// → { rate, exact } or null when the currency isn't in the table
+function rateFor(cur, year) {
+  if (cur === 'CZK') return { rate: 1, exact: true };
+  const y = Math.min(Math.max(year, RATE_YEARS[0]), RATE_YEARS[RATE_YEARS.length - 1]);
+  return RATES[y][cur] ? { rate: RATES[y][cur], exact: y === year } : null;
+}
 
 const addYears = (t, n) => { const d = new Date(t); d.setFullYear(d.getFullYear() + n); return d.getTime(); };
 const yearOf = t => new Date(t).getFullYear();
@@ -55,6 +72,15 @@ function lotsAndSales(orders) {
 }
 
 function compute({ orders, dividends, transactions, positions, year, now = Date.now(), currency = 'CZK' }) {
+  // everything into CZK first, each row with the rate of its own year
+  const converted = currency !== 'CZK' && !!rateFor(currency, year);
+  if (converted) {
+    const k = t => rateFor(currency, yearOf(t || now)).rate;
+    orders = orders.map(o => ({ ...o, value: o.value == null ? o.value : o.value * k(o.time), fees: (o.fees || 0) * k(o.time) }));
+    dividends = dividends.map(d => ({ ...d, amount: (d.amount || 0) * k(d.time) }));
+    transactions = transactions.map(x => ({ ...x, amount: (x.amount || 0) * k(x.time) }));
+    positions = (positions || []).map(p => ({ ...p, walletImpact: p.walletImpact && { ...p.walletImpact, currentValue: (p.walletImpact.currentValue || 0) * k(now) } }));
+  }
   const { lots, sales } = lotsAndSales(orders);
   const ys = sales.filter(s => yearOf(s.time) === year);
   const gross = ys.reduce((a, s) => a + s.proceeds, 0);
@@ -121,10 +147,37 @@ function compute({ orders, dividends, transactions, positions, year, now = Date.
 
   const years = [...new Set([...orders.map(o => o.time), ...dividends.map(d => d.time), ...transactions.map(t => t.time)].filter(Boolean).map(yearOf))].sort((a, b) => b - a);
   return {
-    year, currency, years,
+    year, currency: converted ? 'CZK' : currency, account: currency, years,
+    rate: currency === 'CZK' ? null : converted ? rateFor(currency, year) : { rate: null, exact: false },
     sales: { gross, valueTest, valueLimit: VALUE_LIMIT, timeCap: TIME_CAP[year] || null, timeExemptProceeds, taxProceeds, taxCost, profit, taxBase: Math.max(0, profit), unknownCost, rows: rows.sort((a, b) => b.time - a.time) },
     dividends: div, interest, soon
   };
 }
 
-module.exports = { compute, lotsAndSales, countryOf, WHT, VALUE_LIMIT };
+// ── export ───────────────────────────────────────────────────
+// CSV that Czech Excel opens directly: semicolons, decimal commas, UTF-8 BOM
+const cell = v => {
+  if (v == null) return '';
+  if (typeof v === 'number') return (Math.round(v * 100) / 100).toString().replace('.', ',');
+  const s = String(v).replace(/[\r\n]+/g, ' ');
+  const safe = /^[=+\-@]/.test(s) ? "'" + s : s;            // never a formula
+  return /[;"]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+};
+const csvDay = t => { if (!t) return ''; const d = new Date(t); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`; };
+function toCsv(r) {
+  const L = [], row = (...c) => L.push(c.map(cell).join(';')), S = r.sales, D = r.dividends, cur = r.currency;
+  const st = { value: 'osvobozeno (hodnotový test)', time: 'osvobozeno (časový test 3 roky)', taxable: 'zdanitelné' };
+  row(`Daňový podklad za rok ${r.year}`); row('Měna', cur);
+  if (r.rate && r.rate.rate) row(`Přepočet z ${r.account}`, `jednotný kurz ${String(r.rate.rate).replace('.', ',')}${r.rate.exact ? '' : ' (předběžně, kurz roku ještě nevyšel)'}`);
+  row('Orientační výpočet z dat Trading 212, není to daňové poradenství'); L.push('');
+  row('§10 Prodej cenných papírů'); row('Úhrn příjmů z prodeje', S.gross); row('Zdanitelné příjmy', S.taxProceeds); row('Výdaje', S.taxCost); row('Dílčí základ daně', S.taxBase); L.push('');
+  row('Datum prodeje', 'Ticker', 'Název', 'Kusů', 'Datum nákupu', 'Dní', 'Příjem', 'Výdaj', 'Zisk', 'Stav');
+  for (const x of S.rows) row(csvDay(x.time), x.sym, x.name, String(Math.round(x.qty * 1e6) / 1e6).replace('.', ','), csvDay(x.buyTime), x.days, x.proceeds, x.cost, x.pl, st[x.status]);
+  L.push(''); row('§8 Zahraniční dividendy'); row('Hrubé dividendy', D.gross); row('Daň sražená v zahraničí (odhad)', D.withheld); row('Zápočet', D.credit); row('Doplatit v ČR', D.tax); L.push('');
+  row('Země', 'Sazba %', 'Přijato', 'Hrubě', 'Sraženo', 'Doplatit v ČR');
+  for (const x of D.rows) row(x.country, x.rate * 100, x.net, x.gross, x.withheld, x.domestic ? 'zdaněno srážkou' : x.czTax);
+  L.push(''); row('§8 Úroky', r.interest);
+  return '\ufeff' + L.join('\r\n') + '\r\n';
+}
+
+module.exports = { toCsv, rateFor, RATES, compute, lotsAndSales, countryOf, WHT, VALUE_LIMIT };

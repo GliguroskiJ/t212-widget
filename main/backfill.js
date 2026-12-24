@@ -5,6 +5,8 @@
 // Ratios make the price currency/units irrelevant (GBX vs GBP, USD vs CZK); FX moves during the gap
 // and trades made while the app was off are not reflected.
 
+const { pool } = require('./net');
+
 const YH = 'https://query1.finance.yahoo.com';
 const SUFFIX = { l: '.L', d: '.DE', p: '.PA', a: '.AS', e: '.MC', m: '.MI', s: '.SW', b: '.BR', v: '.VI', i: '.IR', h: '.HK' };
 const COUNTRY_SUFFIX = { US: '', CA: '.TO', CZ: '.PR', GB: '.L', DE: '.DE', FR: '.PA', NL: '.AS' };
@@ -33,7 +35,7 @@ async function searchIsin(fetchImpl, isin) {
 }
 
 async function chart(fetchImpl, symbol, range, interval) {
-  const j = await getJson(fetchImpl, `${YH}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false`);
+  const j = await getJson(fetchImpl, `${YH}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false&events=split`);
   const r = j && j.chart && j.chart.result && j.chart.result[0];
   if (!r || !r.timestamp) return null;
   const close = (r.indicators && r.indicators.quote && r.indicators.quote[0] && r.indicators.quote[0].close) || [];
@@ -41,8 +43,10 @@ async function chart(fetchImpl, symbol, range, interval) {
   r.timestamp.forEach((ts, i) => { if (close[i] != null && isFinite(close[i])) pts.push([ts * 1000, close[i]]); });
   if (pts.length < 2) return null;
   const m = r.meta || {};
+  const splits = Object.values((r.events && r.events.splits) || {}).filter(x => x && x.date && x.numerator > 0 && x.denominator > 0)
+    .map(x => [x.date * 1000, x.numerator / x.denominator]).sort((a, b) => a[0] - b[0]);
   return {
-    pts, last: m.regularMarketPrice || pts[pts.length - 1][1],
+    pts, splits, at: m.regularMarketTime ? m.regularMarketTime * 1000 : pts[pts.length - 1][0], last: m.regularMarketPrice || pts[pts.length - 1][1],
     meta: { currency: m.currency || null, prevClose: m.chartPreviousClose ?? m.previousClose ?? null, exchange: m.fullExchangeName || m.exchangeName || null,
       name: m.longName || m.shortName || null, dayHigh: m.regularMarketDayHigh ?? null, dayLow: m.regularMarketDayLow ?? null,
       high52: m.fiftyTwoWeekHigh ?? null, low52: m.fiftyTwoWeekLow ?? null, volume: m.regularMarketVolume ?? null, tz: m.exchangeTimezoneName || null }
@@ -96,12 +100,10 @@ async function reconstruct({ fetchImpl, summary, positions, from, to, symbolCach
   const inv = summary.investments || {};
   const plNow = (inv.unrealizedProfitLoss || 0) + (inv.realizedProfitLoss || 0);
 
-  const series = [];
-  for (const h of holdings) {
+  const series = await pool(holdings, 4, async h => {
     const s = await resolveSeries(fetchImpl, h.p, range, interval, symbolCache);
-    series.push(s ? { v: h.v, pts: s.pts, ref: s.pts[s.pts.length - 1][1] } : { v: h.v, pts: null });
-    await new Promise(r => setTimeout(r, 150));
-  }
+    return s ? { v: h.v, pts: s.pts, ref: s.pts[s.pts.length - 1][1] } : { v: h.v, pts: null };
+  });
   const covered = series.filter(s => s.pts).reduce((a, s) => a + s.v, 0);
   // not worth drawing if we could price less than half of the invested money
   if (!holdings.length || covered < 0.5 * holdings.reduce((a, h) => a + h.v, 0)) return [];
