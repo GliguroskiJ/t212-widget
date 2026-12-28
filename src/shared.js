@@ -231,7 +231,6 @@ export function applyTheme(key, accent = DEFAULT_ACCENT, tint = 0, textColor = '
   s.setProperty('color-scheme', dark ? 'light' : 'dark');
   s.setProperty('--wg-bg', t.bg);
   s.setProperty('--wg-solid', `rgb(${t.raw[0].slice(0, 3).join(',')})`);
-  s.setProperty('--up-strong', dark ? '#4cd39b' : '#12a06a');     // on the inverted app mark
   s.setProperty('--wg-edge', t.edge);
   // opaque surface for popovers + inputs that follows background type, colour and text
   const m = t.raw[0];

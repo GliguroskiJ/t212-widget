@@ -169,11 +169,9 @@ button.kpi:focus-visible{outline-offset:-3px;border-radius:12px}
 
 .boot{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:var(--wg-solid);background-size:100% 100%;transition:opacity .45s ease;-webkit-app-region:drag}
 .boot.out{opacity:0;pointer-events:none}
-.boot svg .bar{transform-box:fill-box;transform-origin:bottom;animation:nbar .7s cubic-bezier(.2,.8,.2,1) both}
-.boot svg .bar:nth-of-type(2){animation-delay:.08s}.boot svg .bar:nth-of-type(3){animation-delay:.16s}
-.boot svg path{stroke-dasharray:1;animation:ndraw .8s .25s cubic-bezier(.4,0,.2,1) both}
-.boot svg circle{animation:nfade .3s .95s ease both}
-@keyframes nbar{from{transform:scaleY(0)}to{transform:none}}
+.boot svg path{stroke-dasharray:1;animation:ndraw .7s cubic-bezier(.4,0,.2,1) both}
+.boot .mark-dots{animation:nfade .4s .3s ease both}
+.boot .mark-now{animation:nfade .3s .6s ease both}
 
 /* ── analysis pages ──────────────────────────────────────── */
 .stackbar{display:flex;gap:2px;height:12px;border-radius:7px;overflow:hidden}

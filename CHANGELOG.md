@@ -4,6 +4,12 @@ Each version: `## X.Y.Z`, then `### cs` and `### en` with one `- ` line per chan
 The release workflow publishes the section of the tagged version as the GitHub release notes,
 and the update window in the app shows these lines (in the app's language).
 
+## 2.0.1
+### cs
+- Nová ikonka aplikace ve stylu verze 2.0: zelený graf s tečkovaným rastrem na tmavém podkladu. Stejná je na ploše, v hlavním panelu, v oznamovací oblasti i uvnitř aplikace, a podle ní se změnila i úvodní animace
+### en
+- A new app icon in the style of version 2.0: a green chart with a dot pattern on a dark tile. It is the same on the desktop, the taskbar, in the tray and inside the app, and the start animation follows it
+
 ## 2.0.0
 ### cs
 - Úplně nový vzhled aplikace i widgetu: nové písmo, velký graf bez rámečků, plovoucí menu, motivy Studio, Denní světlo a Podle systému; pozadí se jemně zbarví podle toho, jak se dnes daří

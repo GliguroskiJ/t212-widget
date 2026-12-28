@@ -156,7 +156,7 @@ function Boot({ ready, bg }) {
   if (gone) return null;
   return (
     <div class={'boot' + (out ? ' out' : '')} style={`background-image:url(${bg})`} aria-hidden="true">
-      <Mark size={76} bar="var(--color-text)" line="var(--up)" />
+      <Mark size={88} />
     </div>
   );
 }
