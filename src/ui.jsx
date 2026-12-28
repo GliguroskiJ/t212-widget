@@ -4,6 +4,7 @@ import {
   UP, DOWN, makeFmt, hhmm, OTHER, catColor
 } from './shared.js';
 import { t, locale } from './i18n.js';
+import { LEVELS, linePathOf, dotsOf } from './mark.js';
 
 const api = window.api;
 export const F = 'var(--font)';
@@ -57,30 +58,21 @@ export function useFlash(value, motion) {
 }
 
 // ── small pieces ─────────────────────────────────────────────
-// The app mark: rising bars with a trend line (same geometry as the app icon, scripts/make-icon.py)
-export function Mark({ size = 18, muted, bar, line }) {
-  const b = bar || (muted ? 'var(--color-neutral-600)' : 'var(--color-accent-400)');
-  const l = line || (muted ? 'var(--color-neutral-400)' : UP);
-  return (
-    <svg viewBox="3 3 18 18" width={size} height={size} style="display:block;flex:none;overflow:visible" aria-hidden="true">
-      <rect x="5" y="12.5" width="3" height="5.5" rx=".9" fill={b} opacity=".8"></rect>
-      <rect x="10.5" y="9.5" width="3" height="8.5" rx=".9" fill={b} opacity=".8"></rect>
-      <rect x="16" y="6.5" width="3" height="11.5" rx=".9" fill={b} opacity=".8"></rect>
-      <path d="M4.6 13.4 L9.4 10.6 L13.4 11.9 L19.4 5.6" fill="none" stroke={l} stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path>
-      <circle cx="19.4" cy="5.6" r="1.7" fill={muted ? 'var(--color-neutral-300)' : '#d9fff0'}></circle>
-    </svg>
-  );
-}
+// The bare mark on the start screen; appwin.css (.boot) draws the line first, then the pattern and the "now" point
+const MARK = LEVELS.mid, MARK_LINE = linePathOf(MARK.pts), MARK_DOTS = dotsOf('mid'), NOW = MARK.pts[MARK.pts.length - 1];
+export const Mark = ({ size }) => (
+  <svg viewBox="-2.2 1.6 24 24" width={size} height={size} style="display:block;flex:none;color:var(--up)" fill="currentColor" aria-hidden="true">
+    <g class="mark-dots">{MARK_DOTS.map(d => <circle key={d.x + ' ' + d.y} cx={d.x} cy={d.y} r={d.r} opacity={d.o}></circle>)}</g>
+    <path d={MARK_LINE} pathLength="1" fill="none" stroke="currentColor" stroke-width={MARK.width} stroke-linecap="round" stroke-linejoin="round"></path>
+    <g class="mark-now">
+      <circle cx={NOW[0]} cy={NOW[1]} r={MARK.halo} opacity=".3"></circle>
+      <circle cx={NOW[0]} cy={NOW[1]} r={MARK.now} fill="var(--color-text)"></circle>
+    </g>
+  </svg>
+);
 
-export function Tile({ px = 22, muted }) {
-  const r = Math.round(px * .32);
-  return (
-    <div style={`width:${px}px;height:${px}px;border-radius:${r}px;flex:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;` +
-      (muted ? 'background:rgba(var(--ink-rgb),.06)' : 'background:var(--color-text);color:var(--wg-solid)')}>
-      <Mark size={Math.round(px * 0.7)} muted={muted} bar={muted ? null : 'var(--wg-solid)'} line={muted ? null : 'var(--up-strong)'} />
-    </div>
-  );
-}
+// The app icon inside the app: the same drawing as on the taskbar (static/mark.svg, made by scripts/make-icon.js)
+export const Tile = ({ px = 22 }) => <img src="mark.svg" width={px} height={px} alt="" draggable={false} style="display:block;flex:none" />;
 
 export const Dot = ({ color }) => <span class="breathe" style={`width:5px;height:5px;border-radius:50%;flex:none;background:${color}`}></span>;
 
